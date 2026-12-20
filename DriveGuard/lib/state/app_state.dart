@@ -1384,6 +1384,48 @@ class DriveSafeState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Active Navigation Mini-Map (PiP) State
+  bool _isMiniMapActive = false;
+  bool _isMapFullScreenOpen = false;
+  String _activeNavDestination = 'OMR Tech Corridor';
+  String _activeNavTurn = 'Turn Right';
+  String _activeNavDistance = 'in 500 m';
+  String _activeNavEta = '12 min';
+
+  bool get isMiniMapVisible => _isMiniMapActive && !_isMapFullScreenOpen;
+  String get activeNavDestination => _activeNavDestination;
+  String get activeNavTurn => _activeNavTurn;
+  String get activeNavDistance => _activeNavDistance;
+  String get activeNavEta => _activeNavEta;
+
+  void startNavigationSession({
+    required String destination,
+    required String turn,
+    required String distance,
+    required String eta,
+  }) {
+    _isMiniMapActive = true;
+    _isMapFullScreenOpen = true;
+    _activeNavDestination = destination;
+    _activeNavTurn = turn;
+    _activeNavDistance = distance;
+    _activeNavEta = eta;
+    notifyListeners();
+  }
+
+  void minimizeNavigationMap() {
+    if (_isMiniMapActive) {
+      _isMapFullScreenOpen = false;
+      notifyListeners();
+    }
+  }
+
+  void stopNavigationSession() {
+    _isMiniMapActive = false;
+    _isMapFullScreenOpen = false;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _drivingTicker?.cancel();

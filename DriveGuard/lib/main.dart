@@ -208,17 +208,23 @@ class _DriveSafeRootAppState extends State<DriveSafeRootApp> {
         builder: (context, constraints) {
           final isWideDesktop = constraints.maxWidth > 540;
 
-          final phoneApp = PopScope(
-            canPop: false,
-            onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) {
-                _handleHardwareOrBrowserBack();
-              }
-            },
-            child: Navigator(
-              key: _phoneNavKey,
-              onGenerateRoute: (_) => MaterialPageRoute<void>(
-                builder: (_) => _buildActiveRootStage(),
+          final phoneApp = _FloatingMiniMapOverlay(
+            appState: _appState,
+            onExpandMap: () => _ensureHomeAndRun(
+              () => _shellKey.currentState?.openNavigationRoute(),
+            ),
+            child: PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) {
+                  _handleHardwareOrBrowserBack();
+                }
+              },
+              child: Navigator(
+                key: _phoneNavKey,
+                onGenerateRoute: (_) => MaterialPageRoute<void>(
+                  builder: (_) => _buildActiveRootStage(),
+                ),
               ),
             ),
           );
@@ -354,4 +360,262 @@ class _DriveSafeRootAppState extends State<DriveSafeRootApp> {
       ),
     );
   }
+}
+
+class _FloatingMiniMapOverlay extends StatefulWidget {
+  final DriveSafeState appState;
+  final VoidCallback onExpandMap;
+  final Widget child;
+
+  const _FloatingMiniMapOverlay({
+    required this.appState,
+    required this.onExpandMap,
+    required this.child,
+  });
+
+  @override
+  State<_FloatingMiniMapOverlay> createState() => _FloatingMiniMapOverlayState();
+}
+
+class _FloatingMiniMapOverlayState extends State<_FloatingMiniMapOverlay> {
+  double? _left;
+  double? _top;
+
+  static const double _cardW = 172;
+  static const double _cardH = 124;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final maxH = constraints.maxHeight;
+        final defaultLeft = (maxW - _cardW - 14).clamp(12.0, maxW);
+        final defaultTop = (maxH - _cardH - 94).clamp(52.0, maxH);
+
+        return ListenableBuilder(
+          listenable: widget.appState,
+          builder: (context, _) {
+            final show = widget.appState.isMiniMapVisible;
+            final x = (_left ?? defaultLeft).clamp(10.0, (maxW - _cardW - 10).clamp(10.0, maxW));
+            final y = (_top ?? defaultTop).clamp(48.0, (maxH - _cardH - 22).clamp(48.0, maxH));
+
+            return Stack(
+              children: [
+                widget.child,
+                if (show)
+                  Positioned(
+                    left: x,
+                    top: y,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: GestureDetector(
+                        onPanUpdate: (details) {
+                          setState(() {
+                            _left = ((_left ?? defaultLeft) + details.delta.dx)
+                                .clamp(10.0, (maxW - _cardW - 10).clamp(10.0, maxW));
+                            _top = ((_top ?? defaultTop) + details.delta.dy)
+                                .clamp(48.0, (maxH - _cardH - 22).clamp(48.0, maxH));
+                          });
+                        },
+                        onPanEnd: (_) {
+                          final currentX = _left ?? defaultLeft;
+                          final snapRight = currentX + (_cardW / 2) > maxW / 2;
+                          setState(() {
+                            _left = snapRight
+                                ? (maxW - _cardW - 12).clamp(10.0, maxW)
+                                : 12.0;
+                          });
+                        },
+                        onTap: widget.onExpandMap,
+                        child: Container(
+                          width: _cardW,
+                          height: _cardH,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: AppColors.primaryBlue.withValues(alpha: 0.45),
+                              width: 1.8,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.navyDark.withValues(alpha: 0.24),
+                                blurRadius: 18,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(18),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CustomPaint(painter: _MiniMapPipPainter()),
+                                Positioned(
+                                  top: 6,
+                                  left: 6,
+                                  right: 6,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.navyDark.withValues(alpha: 0.90),
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.turn_right_rounded,
+                                                color: Colors.white,
+                                                size: 13,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Expanded(
+                                                child: Text(
+                                                  '${widget.appState.activeNavTurn} • ${widget.appState.activeNavDistance}',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      GestureDetector(
+                                        onTap: widget.appState.stopNavigationSession,
+                                        child: Container(
+                                          width: 22,
+                                          height: 22,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.92),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.close_rounded,
+                                            size: 14,
+                                            color: AppColors.navyDark,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 6,
+                                  right: 6,
+                                  bottom: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.95),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${widget.appState.activeNavEta} • ${widget.appState.activeNavDestination}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.navyDark,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        const Icon(
+                                          Icons.open_in_full_rounded,
+                                          size: 12,
+                                          color: AppColors.primaryBlue,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _MiniMapPipPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()..color = const Color(0xFFE6F0FA),
+    );
+    canvas.drawOval(
+      Rect.fromLTWH(w * 0.08, h * 0.20, w * 0.34, h * 0.28),
+      Paint()..color = const Color(0xFFC8E6C9).withValues(alpha: 0.7),
+    );
+
+    final road = Path()
+      ..moveTo(w * 0.45, h)
+      ..lineTo(w * 0.48, h * 0.42)
+      ..lineTo(w, h * 0.34)
+      ..lineTo(w, h * 0.48)
+      ..lineTo(w * 0.56, h * 0.52)
+      ..lineTo(w * 0.55, h)
+      ..close();
+    canvas.drawPath(road, Paint()..color = const Color(0xFFCBD5E1));
+
+    final route = Path()
+      ..moveTo(w * 0.50, h * 0.90)
+      ..lineTo(w * 0.50, h * 0.46)
+      ..quadraticBezierTo(w * 0.50, h * 0.40, w * 0.88, h * 0.36);
+    canvas.drawPath(
+      route,
+      Paint()
+        ..color = AppColors.primaryBlue
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5
+        ..strokeCap = StrokeCap.round,
+    );
+
+    canvas.drawCircle(
+      Offset(w * 0.50, h * 0.66),
+      7,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawCircle(
+      Offset(w * 0.50, h * 0.66),
+      4.5,
+      Paint()..color = AppColors.primaryBlue,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -41,6 +41,29 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   String _turnInstruction = 'Turn Right';
   String _turnDistance = 'in 500 m';
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.appState.isMiniMapVisible) {
+      _destName = widget.appState.activeNavDestination;
+      _turnInstruction = widget.appState.activeNavTurn;
+      _turnDistance = widget.appState.activeNavDistance;
+      _stage = _MapFlowStage.navigating;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncNavSession();
+    });
+  }
+
+  void _syncNavSession() {
+    widget.appState.startNavigationSession(
+      destination: _destName,
+      turn: _turnInstruction,
+      distance: _turnDistance,
+      eta: '$_baseMin min',
+    );
+  }
+
   static const _presets = [
     (name: 'OMR Tech Corridor', km: '5.8', min: 12, turn: 'Turn Right', dist: 'in 500 m'),
     (name: 'Chennai Airport (MAA)', km: '14.2', min: 24, turn: 'Merge onto GST Rd', dist: 'in 1.2 km'),
@@ -66,6 +89,7 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
       _selectedWayIdx = 0;
       _stage = _MapFlowStage.pinConfirm;
     });
+    _syncNavSession();
   }
 
   void _openDestinationSheet() {
@@ -257,7 +281,11 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                             Row(
                               children: [
                                 InkWell(
-                                  onTap: widget.onBack,
+                                  onTap: () {
+                                    _syncNavSession();
+                                    widget.appState.minimizeNavigationMap();
+                                    widget.onBack();
+                                  },
                                   borderRadius: BorderRadius.circular(20),
                                   child: Container(
                                     width: 40,

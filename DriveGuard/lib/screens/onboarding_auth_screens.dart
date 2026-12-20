@@ -1162,44 +1162,63 @@ class _GoogleGIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 26,
-      height: 26,
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: SweepGradient(
-          colors: [
-            Color(0xFFEA4335),
-            Color(0xFFFBBC05),
-            Color(0xFF34A853),
-            Color(0xFF4285F4),
-            Color(0xFFEA4335),
-          ],
-        ),
-      ),
-      child: Center(
-        child: Container(
-          width: 18,
-          height: 18,
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-          ),
-          child: const Center(
-            child: Text(
-              'G',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w900,
-                color: Color(0xFF4285F4),
-                height: 1.0,
-              ),
-            ),
-          ),
-        ),
-      ),
+    return SizedBox(
+      width: 24,
+      height: 24,
+      child: CustomPaint(painter: _GoogleGPainter()),
     );
   }
+}
+
+class _GoogleGPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    const pi = 3.1415926535897932;
+    final stroke = size.width * 0.21;
+    final rect = Rect.fromCircle(
+      center: Offset(size.width / 2, size.height / 2),
+      radius: (size.width - stroke) / 2,
+    );
+
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.butt;
+
+    // Red top arc
+    paint.color = const Color(0xFFEA4335);
+    canvas.drawArc(rect, -pi * 0.78, pi * 0.56, false, paint);
+
+    // Yellow left-bottom arc
+    paint.color = const Color(0xFFFBBC05);
+    canvas.drawArc(rect, pi * 0.72, pi * 0.50, false, paint);
+
+    // Green bottom arc
+    paint.color = const Color(0xFF34A853);
+    canvas.drawArc(rect, pi * 0.16, pi * 0.56, false, paint);
+
+    // Blue right arc
+    paint.color = const Color(0xFF4285F4);
+    canvas.drawArc(rect, -pi * 0.04, pi * 0.26, false, paint);
+
+    // Blue horizontal crossbar of 'G'
+    final barPaint = Paint()..color = const Color(0xFF4285F4);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          size.width * 0.50,
+          size.height * 0.50 - stroke * 0.45,
+          size.width * 0.48,
+          stroke * 0.90,
+        ),
+        const Radius.circular(1.5),
+      ),
+      barPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _PillArrowButton extends StatelessWidget {

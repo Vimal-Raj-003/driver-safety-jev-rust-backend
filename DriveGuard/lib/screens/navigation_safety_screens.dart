@@ -23,6 +23,12 @@ class NavigationRouteScreen extends StatefulWidget {
 
 class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   int _selectedRouteIdx = 0;
+  String? _customDest;
+  String _customKm = '8.4 km';
+  String _customEta = '16 min';
+  String _customEtaTime = '10:28 AM';
+  String _customTurn = 'Continue Straight';
+  String _customDist = 'in 750 m';
 
   static const _routes = [
     (
@@ -43,9 +49,159 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
     ),
   ];
 
+  static const _presets = [
+    (name: 'OMR Tech Corridor', km: '5.8 km', eta: '12 min', etaTime: '10:24 AM', turn: 'Turn Right'),
+    (name: 'Chennai Airport (MAA)', km: '14.2 km', eta: '24 min', etaTime: '10:36 AM', turn: 'Merge onto GST Rd'),
+    (name: 'Anna Nagar West', km: '9.6 km', eta: '19 min', etaTime: '10:31 AM', turn: 'Keep Left at Flyover'),
+    (name: 'Highway Rest & Coffee Plaza', km: '1.4 km', eta: '4 min', etaTime: '10:16 AM', turn: 'Keep Left onto Highway'),
+  ];
+
+  void _openDestinationSheet() {
+    final destCtrl = TextEditingController(text: _customDest ?? '');
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            18,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 22,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Where are you going?',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navyDark,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.skySurface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.borderBlueGrey),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.my_location_rounded, size: 18, color: AppColors.primaryBlue),
+                    SizedBox(width: 10),
+                    Text(
+                      'From: Current GPS Location',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.navyMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: destCtrl,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: 'Enter destination (e.g. Airport, Office, Mall)',
+                  prefixIcon: const Icon(Icons.place_rounded, color: AppColors.dangerRed),
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: AppColors.borderBlueGrey),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Quick Destinations',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _presets.map((p) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.near_me_rounded, size: 15, color: AppColors.primaryBlue),
+                    label: Text(p.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    onPressed: () {
+                      setState(() {
+                        _customDest = p.name;
+                        _customKm = p.km;
+                        _customEta = p.eta;
+                        _customEtaTime = p.etaTime;
+                        _customTurn = p.turn;
+                        _customDist = 'in 600 m';
+                      });
+                      Navigator.pop(ctx);
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              PrimaryGradientButton(
+                label: 'Start Navigation',
+                icon: Icons.navigation_rounded,
+                onPressed: () {
+                  final text = destCtrl.text.trim();
+                  if (text.isNotEmpty) {
+                    setState(() {
+                      _customDest = text;
+                      _customKm = '8.4 km';
+                      _customEta = '16 min';
+                      _customEtaTime = '10:28 AM';
+                      _customTurn = 'Continue Straight';
+                      _customDist = 'in 750 m';
+                    });
+                  }
+                  Navigator.pop(ctx);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final route = _routes[_selectedRouteIdx];
+    final preset = _routes[_selectedRouteIdx];
+    final route = _customDest == null
+        ? preset
+        : (
+            turn: _customTurn,
+            distance: _customDist,
+            etaMin: _customEta,
+            totalKm: _customKm,
+            etaTime: _customEtaTime,
+            dest: _customDest!,
+          );
 
     return ListenableBuilder(
       listenable: widget.appState,
@@ -108,6 +264,48 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
+
+                      // "Where to?" Destination Search Bar
+                      InkWell(
+                        onTap: _openDestinationSheet,
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.96),
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: AppColors.softCardShadow,
+                            border: Border.all(color: AppColors.borderBlueGrey),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.search_rounded, size: 20, color: AppColors.primaryBlue),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Where to? • ${route.dest}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.navyDark,
+                                  ),
+                                ),
+                              ),
+                              const Text(
+                                'Change',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primaryBlue,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
 
                       // Dark Navy Turn Instruction Banner matching Image 1 Screen #7
                       Container(
@@ -182,13 +380,19 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                             children: [
                               ChoiceChip(
                                 label: const Text('Office Route'),
-                                selected: _selectedRouteIdx == 0,
-                                onSelected: (_) => setState(() => _selectedRouteIdx = 0),
+                                selected: _customDest == null && _selectedRouteIdx == 0,
+                                onSelected: (_) => setState(() {
+                                  _customDest = null;
+                                  _selectedRouteIdx = 0;
+                                }),
                               ),
                               ChoiceChip(
                                 label: const Text('Nearest Rest Stop'),
-                                selected: _selectedRouteIdx == 1,
-                                onSelected: (_) => setState(() => _selectedRouteIdx = 1),
+                                selected: _customDest == null && _selectedRouteIdx == 1,
+                                onSelected: (_) => setState(() {
+                                  _customDest = null;
+                                  _selectedRouteIdx = 1;
+                                }),
                               ),
                             ],
                           ),

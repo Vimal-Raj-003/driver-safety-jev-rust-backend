@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
-import '../services/rust_jev_api_service.dart';
-import '../services/vision_bridge.dart';
 
 class DriveSafeState extends ChangeNotifier {
   final RustJevApiService api = RustJevApiService();
@@ -44,128 +42,185 @@ class DriveSafeState extends ChangeNotifier {
 
   // Auth & Onboarding State (Zero default user data — populated ONLY after WhatsApp OTP + User Setup)
   bool _isAuthenticated = false;
-  bool _hasCompletedOnboarding = false;
+  bool _hasCompletedOnboarding = true;
 
   // Permissions & Settings State
   bool _cameraPermissionGranted = true;
   bool _locationPermissionGranted = true;
-  bool _locationConfirmedForDrive = false;
   bool _pushNotificationsEnabled = true;
   bool _audioWarningsEnabled = true;
   bool _voiceGuidanceEnabled = true;
   bool _autoAccidentDetection = true;
   int _sosCountdownDuration = 10;
 
-  // Live Biometric & Environment Telemetry
-  bool _liveFaceDetected = false;
-  double _liveEar = 0.31;
-  double _liveEyeClosedSec = 0.0;
-  double _liveNoBlinkSec = 0.0;
-  double _liveRollDeg = 0.0;
-  double _gravityRollDeg = 0.0;
-  double _liveGForce = 1.00;
-  bool _hasGravitySensor = false;
-  double _liveYawDeg = 0.0;
-  double _livePitchDeg = 0.0;
-  String _liveHeadPoseText = 'Facing Road';
-  String _liveEyeLabel = 'Open';
-  bool _isNightEnvironment = false;
-  double _ambientLux = 115.0;
-  double _currentLat = 13.0827;
-  double _currentLng = 80.2707;
-  bool _hasLiveGpsSpeed = false;
-  String _activeAlertSubtitle =
-      'Prolonged eye closure detected. Wake up and stay focused!';
-  String _activeDistractionSubtitle =
-      'Your gaze left the forward lane while moving. Keep eyes on the road!';
-  bool _isHeartAttack2MinAlert = false;
-  bool _isOutgoingCallActive = false;
-  DateTime _lastBackendEvalAt = DateTime.fromMillisecondsSinceEpoch(0);
-
-  // Driver Profile — strictly empty until user logs in & saves their own details!
-  static const DriverProfile _emptyProfile = DriverProfile(
-    fullName: '',
-    mobile: '',
-    email: '',
-    vehicleType: '',
-    vehicleNumber: '',
-    vehicleModel: '',
+  // Driver Profile
+  DriverProfile _profile = const DriverProfile(
+    fullName: 'Ranjith Kumar',
+    mobile: '+91 98765 43210',
+    email: 'ranjith.kumar@driveguard.ai',
+    vehicleType: 'Electric Sedan',
+    vehicleNumber: 'TN 09 DK 4582',
+    vehicleModel: 'Hyundai Ioniq 5',
     avatarIndex: 0,
-    faceRegistered: false,
-    faceRegisteredAt: 'Not verified yet',
+    faceRegistered: true,
+    faceRegisteredAt: 'Verified Today, 09:15 AM',
   );
 
-  DriverProfile _profile = _emptyProfile;
+  // Emergency Contacts
+  final List<EmergencyContact> _contacts = [
+    const EmergencyContact(
+      id: 'c1',
+      name: 'Priya Ranjith',
+      relation: 'Spouse',
+      phone: '+91 98401 22334',
+      isPrimary: true,
+    ),
+    const EmergencyContact(
+      id: 'c2',
+      name: 'Karthik Rajan',
+      relation: 'Brother',
+      phone: '+91 97910 55667',
+    ),
+    const EmergencyContact(
+      id: 'c3',
+      name: 'Highway Emergency Response',
+      relation: '24x7 Roadside & Medical',
+      phone: '108',
+    ),
+  ];
 
-  // Emergency Contacts — strictly empty until user adds & saves their own contacts!
-  final List<EmergencyContact> _contacts = [];
-
-  // Active Driving & Monitoring State
+  // Active Driving & Simulated AI Monitoring State
   bool _isDriving = false;
   bool _isDrivingPaused = false;
-  int _currentSpeedKmh = 0;
+  int _currentSpeedKmh = 72;
   final int _speedLimitKmh = 80;
-  double _activeDistanceKm = 0.0;
-  int _activeDurationMinutes = 0;
-  int _activeSafetyScore = 100;
+  double _activeDistanceKm = 12.4;
+  int _activeDurationMinutes = 18;
+  int _activeSafetyScore = 94;
   MonitoringStatus _monitoringStatus = MonitoringStatus.normal;
   final List<TripAlertEvent> _activeSessionEvents = [];
   Timer? _drivingTicker;
   final Random _rng = Random();
 
-  // Trip History State — strictly empty until user records real trips!
+  // Trip History State
   HistoryViewState _historyViewState = HistoryViewState.loaded;
   String _tripFilter = 'All';
 
-  final List<TripRecord> _trips = [];
+  final List<TripRecord> _trips = [
+    const TripRecord(
+      id: 't1',
+      title: 'Morning Office Commute',
+      fromLocation: 'Anna Nagar West',
+      toLocation: 'OMR IT Corridor, Siruseri',
+      dateLabel: 'Today • 08:45 AM',
+      distanceKm: 24.6,
+      durationMinutes: 32,
+      safetyScore: 94,
+      avgSpeedKmh: 58,
+      drowsinessCount: 0,
+      distractionCount: 1,
+      events: [
+        TripAlertEvent(
+          timeLabel: '08:45 AM',
+          title: 'Trip Started & Face Verified',
+          description: 'AI Eye & Head-Pose Monitoring activated (Simulated).',
+          type: MonitoringStatus.normal,
+        ),
+        TripAlertEvent(
+          timeLabel: '09:02 AM',
+          title: 'Brief Head-Turn Distraction (1.8s)',
+          description: 'Driver looked sideways near Madhya Kailash junction; resolved immediately.',
+          type: MonitoringStatus.distracted,
+        ),
+        TripAlertEvent(
+          timeLabel: '09:17 AM',
+          title: 'Arrived Safely • Score 94/100',
+          description: 'Smooth braking and consistent lane attention maintained.',
+          type: MonitoringStatus.normal,
+        ),
+      ],
+    ),
+    const TripRecord(
+      id: 't2',
+      title: 'Evening Highway Return',
+      fromLocation: 'ECS Tech Park',
+      toLocation: 'Anna Nagar West',
+      dateLabel: 'Yesterday • 07:30 PM',
+      distanceKm: 26.2,
+      durationMinutes: 41,
+      safetyScore: 86,
+      avgSpeedKmh: 52,
+      drowsinessCount: 1,
+      distractionCount: 1,
+      events: [
+        TripAlertEvent(
+          timeLabel: '07:30 PM',
+          title: 'Night Monitoring Mode Active',
+          description: 'Low-light simulated IR face tracking enabled.',
+          type: MonitoringStatus.normal,
+        ),
+        TripAlertEvent(
+          timeLabel: '07:54 PM',
+          title: 'Early Fatigue / Yawn Warning',
+          description: 'Prolonged blink detected (2.4s). Audio chime triggered; driver acknowledged.',
+          type: MonitoringStatus.drowsy,
+        ),
+        TripAlertEvent(
+          timeLabel: '08:04 PM',
+          title: 'Glance Away Warning',
+          description: 'Dashboard distraction warning displayed.',
+          type: MonitoringStatus.distracted,
+        ),
+        TripAlertEvent(
+          timeLabel: '08:11 PM',
+          title: 'Trip Completed Safely',
+          description: 'No emergency events recorded.',
+          type: MonitoringStatus.normal,
+        ),
+      ],
+    ),
+    const TripRecord(
+      id: 't3',
+      title: 'Weekend ECR Coastal Drive',
+      fromLocation: 'Thiruvanmiyur',
+      toLocation: 'Mahabalipuram',
+      dateLabel: '16 Dec • 06:20 AM',
+      distanceKm: 42.8,
+      durationMinutes: 48,
+      safetyScore: 98,
+      avgSpeedKmh: 64,
+      drowsinessCount: 0,
+      distractionCount: 0,
+      events: [
+        TripAlertEvent(
+          timeLabel: '06:20 AM',
+          title: 'Trip Started',
+          description: 'Optimal driver alertness and steady speed within 80 km/h limit.',
+          type: MonitoringStatus.normal,
+        ),
+        TripAlertEvent(
+          timeLabel: '07:08 AM',
+          title: 'Zero Alerts • 98/100 Safety Score',
+          description: 'Exemplary focus throughout the 42.8 km journey.',
+          type: MonitoringStatus.normal,
+        ),
+      ],
+    ),
+  ];
 
   // Getters
   bool get isAuthenticated => _isAuthenticated;
   bool get hasCompletedOnboarding => _hasCompletedOnboarding;
   bool get cameraPermissionGranted => _cameraPermissionGranted;
   bool get locationPermissionGranted => _locationPermissionGranted;
-  bool get locationConfirmedForDrive => _locationConfirmedForDrive;
   bool get pushNotificationsEnabled => _pushNotificationsEnabled;
   bool get audioWarningsEnabled => _audioWarningsEnabled;
   bool get voiceGuidanceEnabled => _voiceGuidanceEnabled;
   bool get autoAccidentDetection => _autoAccidentDetection;
   int get sosCountdownDuration => _sosCountdownDuration;
 
-  bool get liveFaceDetected => _liveFaceDetected;
-  double get liveEar => _liveEar;
-  double get liveEyeClosedSec => _liveEyeClosedSec;
-  double get liveNoBlinkSec => _liveNoBlinkSec;
-  double get liveRollDeg => _liveRollDeg;
-  double get gravityRollDeg => _gravityRollDeg;
-  double get liveGForce => _liveGForce;
-  bool get hasGravitySensor => _hasGravitySensor;
-  bool get isNightEnvironment => _isNightEnvironment;
-  double get ambientLux => _ambientLux;
-  double get currentLat => _currentLat;
-  double get currentLng => _currentLng;
-  String get activeAlertSubtitle => _activeAlertSubtitle;
-  String get activeDistractionSubtitle => _activeDistractionSubtitle;
-  bool get isHeartAttack2MinAlert => _isHeartAttack2MinAlert;
-  bool get isOutgoingCallActive => _isOutgoingCallActive;
-  String? get lastSosTrackingUrl => api.lastSosTrackingUrl;
-
   DriverProfile get profile => _profile;
   List<EmergencyContact> get contacts => List.unmodifiable(_contacts);
-
-  EmergencyContact get primaryEmergencyContact {
-    for (final c in _contacts) {
-      if (c.isPrimary) return c;
-    }
-    return _contacts.isNotEmpty
-        ? _contacts.first
-        : const EmergencyContact(
-            id: 'fallback',
-            name: 'Emergency Services',
-            relation: 'Emergency',
-            phone: '112',
-            isPrimary: true,
-          );
-  }
 
   bool get isDriving => _isDriving;
   bool get isDrivingPaused => _isDrivingPaused;
@@ -190,8 +245,7 @@ class DriveSafeState extends ChangeNotifier {
   int get activeDurationMinutes => _activeDurationMinutes;
   int get activeSafetyScore => _activeSafetyScore;
   MonitoringStatus get monitoringStatus => _monitoringStatus;
-  List<TripAlertEvent> get activeSessionEvents =>
-      List.unmodifiable(_activeSessionEvents);
+  List<TripAlertEvent> get activeSessionEvents => List.unmodifiable(_activeSessionEvents);
 
   HistoryViewState get historyViewState => _historyViewState;
   String get tripFilter => _tripFilter;
@@ -207,33 +261,24 @@ class DriveSafeState extends ChangeNotifier {
 
   List<TripRecord> get allTrips => List.unmodifiable(_trips);
 
-  double get todayDistanceKm =>
-      _trips.isNotEmpty ? _trips.first.distanceKm : 0.0;
-  int get todayDurationMin =>
-      _trips.isNotEmpty ? _trips.first.durationMinutes : 0;
+  double get todayDistanceKm => _trips.isNotEmpty ? _trips.first.distanceKm : 24.6;
+  int get todayDurationMin => _trips.isNotEmpty ? _trips.first.durationMinutes : 32;
   int get overallSafetyScore {
-    if (_trips.isEmpty) return 100;
+    if (_trips.isEmpty) return 94;
     final total = _trips.fold<int>(0, (sum, item) => sum + item.safetyScore);
     return (total / _trips.length).round();
   }
 
   String get eyeStatusLabel {
-    if (_isDriving && _liveFaceDetected && _monitoringStatus == MonitoringStatus.normal) {
-      return _liveEyeLabel;
-    }
     switch (_monitoringStatus) {
       case MonitoringStatus.normal:
         return 'Open';
       case MonitoringStatus.drowsy:
-        return _isHeartAttack2MinAlert
-            ? 'Unblinking (2m+)'
-            : (_liveEyeClosedSec >= 1.0
-                ? 'Closed (${_liveEyeClosedSec.toStringAsFixed(1)}s)'
-                : 'Closed (1.4s)');
+        return 'Closed (2.6s)';
       case MonitoringStatus.distracted:
-        return 'Off-Road (>60s)';
+        return 'Off-Axis';
       case MonitoringStatus.accident:
-        return 'SOS Active';
+        return 'Impact!';
     }
   }
 
@@ -242,7 +287,7 @@ class DriveSafeState extends ChangeNotifier {
       case MonitoringStatus.normal:
         return 'Not Detected';
       case MonitoringStatus.drowsy:
-        return _isHeartAttack2MinAlert ? 'Medical Freeze!' : 'Sleep Alert!';
+        return 'High Fatigue!';
       case MonitoringStatus.distracted:
         return 'Low';
       case MonitoringStatus.accident:
@@ -251,16 +296,11 @@ class DriveSafeState extends ChangeNotifier {
   }
 
   String get headPoseLabel {
-    if (_isDriving && _liveFaceDetected && _monitoringStatus == MonitoringStatus.normal) {
-      return _liveHeadPoseText;
-    }
     switch (_monitoringStatus) {
       case MonitoringStatus.normal:
-        return 'Facing Road';
+        return 'Normal';
       case MonitoringStatus.drowsy:
-        return _liveRollDeg.abs() >= 18
-            ? 'Tilted • Sleeping'
-            : 'Eyes Closed';
+        return 'Nodding Down';
       case MonitoringStatus.distracted:
         return 'Turned Away';
       case MonitoringStatus.accident:
@@ -874,7 +914,7 @@ class DriveSafeState extends ChangeNotifier {
   void signIn({
     String email = '',
     String mobile = '',
-    bool needsOnboardingSetup = true,
+    bool needsOnboardingSetup = false,
   }) {
     _isAuthenticated = true;
     _hasCompletedOnboarding = !needsOnboardingSetup;
@@ -906,86 +946,35 @@ class DriveSafeState extends ChangeNotifier {
   void completeOnboardingSetup() {
     _hasCompletedOnboarding = true;
     notifyListeners();
-    unawaited(_syncBackendSession(isNewRegistration: false));
   }
 
   void logout() {
     stopDriving(saveTrip: false);
-    VisionBridge.stopCameraCompletely();
-    VisionBridge.setBrowserBackGuard(false);
-    VisionBridge.removeLocalValue('jwt_token');
-    api.clearSession();
     _isAuthenticated = false;
-    _hasCompletedOnboarding = false;
-    _locationConfirmedForDrive = false;
-    _profile = _emptyProfile;
-    _contacts.clear();
-    _trips.clear();
     _monitoringStatus = MonitoringStatus.normal;
     notifyListeners();
   }
 
   // Profile & Setup Actions
-  Future<({bool ok, String? error})> updateProfile({
+  void updateProfile({
     String? fullName,
     String? mobile,
     String? email,
-    String? password,
     String? vehicleType,
     String? vehicleNumber,
     String? vehicleModel,
     int? avatarIndex,
-  }) async {
-    final nextFullName = fullName ?? _profile.fullName;
-    final nextMobile = mobile ?? _profile.mobile;
-    final nextEmail = email ?? _profile.email;
-    final nextVehicleType = vehicleType ?? _profile.vehicleType;
-    final nextVehicleNumber = vehicleNumber ?? _profile.vehicleNumber;
-    final nextVehicleModel = vehicleModel ?? _profile.vehicleModel;
-    final nextAvatar = avatarIndex ?? _profile.avatarIndex;
-
-    if (api.isAuthenticatedOnBackend) {
-      final res = await api.updateDriverProfileChecked(
-        fullName: nextFullName,
-        mobileNumber: nextMobile,
-        email: nextEmail,
-        password: password,
-        vehicleType: nextVehicleType,
-        vehicleModel: nextVehicleModel,
-        vehicleNumber: nextVehicleNumber,
-        avatarIndex: nextAvatar,
-        faceRegistered: _profile.faceRegistered,
-      );
-      if (!res.ok) {
-        return (ok: false, error: res.error);
-      }
-      final savedUser = res.user;
-      _profile = _profile.copyWith(
-        fullName: savedUser?['full_name'] as String? ?? nextFullName,
-        mobile: savedUser?['mobile_number'] as String? ?? nextMobile,
-        email: savedUser?['email'] as String? ?? nextEmail,
-        vehicleType: savedUser?['vehicle_type'] as String? ?? nextVehicleType,
-        vehicleNumber:
-            savedUser?['vehicle_number'] as String? ?? nextVehicleNumber,
-        vehicleModel:
-            savedUser?['vehicle_model'] as String? ?? nextVehicleModel,
-        avatarIndex: nextAvatar,
-      );
-      notifyListeners();
-      return (ok: true, error: null);
-    }
-
+  }) {
     _profile = _profile.copyWith(
-      fullName: nextFullName,
-      mobile: nextMobile,
-      email: nextEmail,
-      vehicleType: nextVehicleType,
-      vehicleNumber: nextVehicleNumber,
-      vehicleModel: nextVehicleModel,
-      avatarIndex: nextAvatar,
+      fullName: fullName,
+      mobile: mobile,
+      email: email,
+      vehicleType: vehicleType,
+      vehicleNumber: vehicleNumber,
+      vehicleModel: vehicleModel,
+      avatarIndex: avatarIndex,
     );
     notifyListeners();
-    return (ok: true, error: null);
   }
 
   void completeFaceRegistration() {
@@ -995,26 +984,6 @@ class DriveSafeState extends ChangeNotifier {
       faceRegisteredAt: 'Verified Just Now',
     );
     notifyListeners();
-    unawaited(
-      api.updateDriverProfile(
-        faceRegistered: true,
-      ),
-    );
-  }
-
-  Future<bool> requestRealCameraAccess() async {
-    final ok = await VisionBridge.requestCameraAccess();
-    _cameraPermissionGranted = ok;
-    notifyListeners();
-    return ok;
-  }
-
-  Future<void> confirmAndEnableDeviceLocation() async {
-    _locationPermissionGranted = true;
-    _locationConfirmedForDrive = true;
-    notifyListeners();
-    VisionBridge.requestLocationAccess();
-    await api.promptOpenDeviceLocation();
   }
 
   void addEmergencyContact({
@@ -1028,35 +997,16 @@ class DriveSafeState extends ChangeNotifier {
         _contacts[i] = _contacts[i].copyWith(isPrimary: false);
       }
     }
-    final tempId = 'c_${DateTime.now().millisecondsSinceEpoch}';
-    final makePrimary = isPrimary || _contacts.isEmpty;
     _contacts.add(
       EmergencyContact(
-        id: tempId,
+        id: 'c_${DateTime.now().millisecondsSinceEpoch}',
         name: name.trim(),
         relation: relation.trim(),
         phone: phone.trim(),
-        isPrimary: makePrimary,
+        isPrimary: isPrimary || _contacts.isEmpty,
       ),
     );
     notifyListeners();
-
-    unawaited(() async {
-      final created = await api.addContactOnBackend(
-        name: name,
-        relation: relation,
-        phone: phone,
-        isPrimary: makePrimary,
-      );
-      final backendId = created?['id']?.toString();
-      if (backendId != null) {
-        final idx = _contacts.indexWhere((c) => c.id == tempId);
-        if (idx >= 0) {
-          _contacts[idx] = _contacts[idx].copyWith(id: backendId);
-          notifyListeners();
-        }
-      }
-    }());
   }
 
   void removeEmergencyContact(String id) {
@@ -1065,7 +1015,6 @@ class DriveSafeState extends ChangeNotifier {
       _contacts[0] = _contacts[0].copyWith(isPrimary: true);
     }
     notifyListeners();
-    unawaited(api.deleteContactOnBackend(id));
   }
 
   void setPrimaryContact(String id) {
@@ -1073,28 +1022,17 @@ class DriveSafeState extends ChangeNotifier {
       _contacts[i] = _contacts[i].copyWith(isPrimary: _contacts[i].id == id);
     }
     notifyListeners();
-    unawaited(api.setPrimaryContactOnBackend(id));
   }
 
   // Permissions & Settings Actions
   void setCameraPermission(bool granted) {
     _cameraPermissionGranted = granted;
     notifyListeners();
-    if (granted) {
-      unawaited(VisionBridge.requestCameraAccess());
-    } else {
-      VisionBridge.stopCameraCompletely();
-    }
   }
 
   void setLocationPermission(bool granted) {
     _locationPermissionGranted = granted;
-    _locationConfirmedForDrive = granted;
     notifyListeners();
-    if (granted) {
-      VisionBridge.requestLocationAccess();
-      unawaited(api.promptOpenDeviceLocation());
-    }
   }
 
   void setPushNotifications(bool enabled) {
@@ -1104,7 +1042,6 @@ class DriveSafeState extends ChangeNotifier {
 
   void setAudioWarnings(bool enabled) {
     _audioWarningsEnabled = enabled;
-    VisionBridge.setAudioEnabled(enabled);
     notifyListeners();
   }
 
@@ -1123,79 +1060,34 @@ class DriveSafeState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Active Driving & Real Camera + Rust Backend Lifecycle
+  // Active Driving & Simulation Controls
   void startDriving() {
-    _refreshAutoDayNightFromClock();
     _isDriving = true;
     _isDrivingPaused = false;
-    if (!_hasLiveGpsSpeed) {
-      _currentSpeedKmh = 64;
-    }
-    VisionBridge.setVehicleSpeed(_currentSpeedKmh);
-    _activeDistanceKm = 0.0;
-    _activeDurationMinutes = 0;
-    _activeSafetyScore = 100;
+    _currentSpeedKmh = 72;
+    _activeDistanceKm = 12.4;
+    _activeDurationMinutes = 18;
+    _activeSafetyScore = 94;
     _monitoringStatus = MonitoringStatus.normal;
-    _isHeartAttack2MinAlert = false;
     _activeSessionEvents
       ..clear()
       ..add(
-        TripAlertEvent(
-          timeLabel: _nowTimeLabel(),
-          title: _isNightEnvironment
-              ? 'Night Safety Monitoring Started'
-              : 'Live Eye Alertness Monitoring Started',
-          description:
-              'Front-camera eye focus, head-tilt protection & GPS safety shield active.',
+        const TripAlertEvent(
+          timeLabel: 'Now',
+          title: 'Live AI Monitoring Started (Simulated)',
+          description: 'Front camera eye-tracking and head-pose estimation active.',
           type: MonitoringStatus.normal,
         ),
       );
 
-    VisionBridge.setAudioEnabled(_audioWarningsEnabled);
-    unawaited(VisionBridge.startDrivingMonitor());
-
-    unawaited(() async {
-      if (!api.isAuthenticatedOnBackend) {
-        await _syncBackendSession(isNewRegistration: false);
-      }
-      await api.startTripAndLockDriverFocus(
-        latitude: _currentLat,
-        longitude: _currentLng,
-        ambientLightLux: _ambientLux,
-        localHour: DateTime.now().hour,
-      );
-    }());
-
     _drivingTicker?.cancel();
-    int tickCount = 0;
     _drivingTicker = Timer.periodic(const Duration(seconds: 3), (_) {
       if (!_isDriving || _isDrivingPaused) return;
-      tickCount++;
       if (_monitoringStatus == MonitoringStatus.normal) {
-        if (_currentSpeedKmh > 0) {
-          _activeDistanceKm = double.parse(
-            (_activeDistanceKm + (_currentSpeedKmh / 1200.0)).toStringAsFixed(1),
-          );
-        }
-        if (tickCount % 20 == 0) {
-          _activeDurationMinutes++;
-        }
+        final delta = _rng.nextInt(5) - 2; // -2..+2 km/h natural speed variation
+        _currentSpeedKmh = (_currentSpeedKmh + delta).clamp(64, 78);
+        _activeDistanceKm = double.parse((_activeDistanceKm + 0.1).toStringAsFixed(1));
         notifyListeners();
-      }
-      if (tickCount % 3 == 0) {
-        unawaited(
-          api.pushTelemetryHeartbeat(
-            latitude: _currentLat,
-            longitude: _currentLng,
-            speedKmh: currentSpeedKmh.toDouble(),
-            earValue: _liveEar,
-            eyeClosedSec: _liveEyeClosedSec,
-            ambientLightLux: _ambientLux,
-            localHour: DateTime.now().hour,
-            fatigueScore: (100 - _activeSafetyScore).clamp(0, 100),
-          ),
-        );
-        unawaited(api.flushOfflineBlackBoxQueue());
       }
     });
     notifyListeners();
@@ -1203,156 +1095,43 @@ class DriveSafeState extends ChangeNotifier {
 
   void togglePauseDriving() {
     _isDrivingPaused = !_isDrivingPaused;
-    VisionBridge.setPaused(_isDrivingPaused);
     notifyListeners();
   }
 
   void setSimulatedSpeed(int speed) {
     _currentSpeedKmh = speed.clamp(0, 120);
-    VisionBridge.setVehicleSpeed(_currentSpeedKmh);
     notifyListeners();
-  }
-
-  /// Acknowledge awake from UI button OR eye-open recovery — silences siren & cuts ongoing call!
-  void acknowledgeDriverAwake() {
-    _monitoringStatus = MonitoringStatus.normal;
-    _isHeartAttack2MinAlert = false;
-    _isOutgoingCallActive = false;
-    VisionBridge.acknowledgeAwakeFromUi();
-    VisionBridge.cutEmergencyCall();
-    notifyListeners();
-    unawaited(api.acknowledgeAwake(verifiedOpenEar: 0.34));
-    unawaited(api.cutOngoingEmergencyCallOnAwake());
-  }
-
-  /// Zero-Touch or Manual Emergency SOS Dispatch + Direct Family Call + Live GPS Transfer
-  Future<void> dispatchEmergencySosAndFamilyCall({
-    String triggerType = 'unresponsive_sleep_auto_sos',
-    bool dialNativeSheet = true,
-  }) async {
-    _monitoringStatus = MonitoringStatus.accident;
-    _isOutgoingCallActive = true;
-    final primary = primaryEmergencyContact;
-    notifyListeners();
-
-    VisionBridge.startEmergencyCall(
-      phone: primary.phone,
-      contactName: primary.name,
-      dialNativeSheet: dialNativeSheet,
-    );
-
-    Map<String, dynamic>? backendRes;
-    if (triggerType.contains('sleep') || triggerType.contains('heart')) {
-      backendRes = await api.escalateUnresponsiveSleepToFamilySos(
-        speedKmh: currentSpeedKmh.toDouble(),
-        latitude: _currentLat,
-        longitude: _currentLng,
-      );
-    } else {
-      backendRes = await api.triggerManualOrAutoSos(
-        triggerType: triggerType,
-        speedKmh: currentSpeedKmh.toDouble(),
-        latitude: _currentLat,
-        longitude: _currentLng,
-      );
-    }
-
-    await api.triggerZeroTouchFamilyCallAndLocation(
-      familyPhone: primary.phone,
-      familyName: primary.name,
-      driverName: _profile.fullName,
-      driverPhone: _profile.mobile,
-      vehicleNumber: _profile.vehicleNumber,
-      latitude: _currentLat,
-      longitude: _currentLng,
-      trackingUrl: backendRes?['live_tracking_url'] as String? ??
-          api.lastSosTrackingUrl,
-    );
-    notifyListeners();
-  }
-
-  void callContactDirectly(EmergencyContact c) {
-    _isOutgoingCallActive = true;
-    notifyListeners();
-    VisionBridge.startEmergencyCall(
-      phone: c.phone,
-      contactName: c.name,
-      dialNativeSheet: true,
-    );
-    unawaited(
-      api.triggerZeroTouchFamilyCallAndLocation(
-        familyPhone: c.phone,
-        familyName: c.name,
-        driverName: _profile.fullName,
-        driverPhone: _profile.mobile,
-        vehicleNumber: _profile.vehicleNumber,
-        latitude: _currentLat,
-        longitude: _currentLng,
-        trackingUrl: api.lastSosTrackingUrl,
-      ),
-    );
-  }
-
-  void openLiveIncidentTrackingMap() {
-    final url = api.lastSosTrackingUrl ??
-        'https://www.google.com/maps?q=${_currentLat.toStringAsFixed(6)},${_currentLng.toStringAsFixed(6)}';
-    VisionBridge.openExternalUrl(url);
   }
 
   void setSimulatedMonitoringStatus(MonitoringStatus status) {
-    if (status == MonitoringStatus.normal) {
-      acknowledgeDriverAwake();
-      return;
-    }
     _monitoringStatus = status;
     if (status == MonitoringStatus.drowsy) {
-      _isHeartAttack2MinAlert = false;
-      _activeAlertSubtitle =
-          'Prolonged eye closure (> 1.1 sec) & fatigue signs identified. Wake up and stay focused!';
       _activeSafetyScore = (_activeSafetyScore - 4).clamp(60, 100);
-      if (_audioWarningsEnabled) {
-        VisionBridge.triggerLoudAlarmFromUi('sleep');
-      }
       _activeSessionEvents.add(
-        TripAlertEvent(
-          timeLabel: _nowTimeLabel(),
+        const TripAlertEvent(
+          timeLabel: 'Simulated',
           title: 'Drowsiness Alert Triggered',
-          description: 'Eye closure wake alarm activated.',
+          description: 'Prolonged eye closure (>2.5s) simulated by user.',
           type: MonitoringStatus.drowsy,
-        ),
-      );
-      unawaited(
-        api.evaluateWithJev(
-          eyeClosedSec: 2.2,
-          earValue: 0.08,
-          speedKmh: currentSpeedKmh.toDouble(),
-          ambientLightLux: _ambientLux,
-          localHour: DateTime.now().hour,
-          latitude: _currentLat,
-          longitude: _currentLng,
         ),
       );
     } else if (status == MonitoringStatus.distracted) {
       _activeSafetyScore = (_activeSafetyScore - 3).clamp(60, 100);
-      if (_audioWarningsEnabled) {
-        VisionBridge.triggerLoudAlarmFromUi('distraction_60s');
-      }
       _activeSessionEvents.add(
-        TripAlertEvent(
-          timeLabel: _nowTimeLabel(),
-          title: 'Road Attention Alert Triggered',
-          description: 'Prolonged off-road head orientation detected.',
+        const TripAlertEvent(
+          timeLabel: 'Simulated',
+          title: 'Driver Distraction Alert Triggered',
+          description: 'Head pose off-road angle simulated by user.',
           type: MonitoringStatus.distracted,
         ),
       );
     } else if (status == MonitoringStatus.accident) {
       _currentSpeedKmh = 0;
       _activeSessionEvents.add(
-        TripAlertEvent(
-          timeLabel: _nowTimeLabel(),
-          title: 'Emergency SOS Activated',
-          description:
-              'Emergency countdown & live GPS location sharing started.',
+        const TripAlertEvent(
+          timeLabel: 'Simulated',
+          title: 'Possible Collision / Emergency SOS',
+          description: 'High G-force impact simulation activated.',
           type: MonitoringStatus.accident,
         ),
       );
@@ -1363,23 +1142,17 @@ class DriveSafeState extends ChangeNotifier {
   TripRecord? stopDriving({bool saveTrip = true}) {
     _drivingTicker?.cancel();
     _drivingTicker = null;
-    VisionBridge.stopDrivingMonitor();
-    unawaited(api.endTripOnBackend());
-
     TripRecord? created;
     if (_isDriving && saveTrip) {
-      final drowsyCount = _activeSessionEvents
-          .where((e) => e.type == MonitoringStatus.drowsy)
-          .length;
-      final distractCount = _activeSessionEvents
-          .where((e) => e.type == MonitoringStatus.distracted)
-          .length;
+      final drowsyCount =
+          _activeSessionEvents.where((e) => e.type == MonitoringStatus.drowsy).length;
+      final distractCount =
+          _activeSessionEvents.where((e) => e.type == MonitoringStatus.distracted).length;
       created = TripRecord(
         id: 't_${DateTime.now().millisecondsSinceEpoch}',
-        title: _isNightEnvironment ? 'Monitored Night Drive' : 'Monitored Drive',
-        fromLocation:
-            'GPS ${_currentLat.toStringAsFixed(3)}°N, ${_currentLng.toStringAsFixed(3)}°E',
-        toLocation: 'Destination Reached',
+        title: 'Live Simulated Drive',
+        fromLocation: 'Current Start Point',
+        toLocation: 'City Destination',
         dateLabel: 'Just Now',
         distanceKm: _activeDistanceKm,
         durationMinutes: _activeDurationMinutes,
@@ -1390,9 +1163,9 @@ class DriveSafeState extends ChangeNotifier {
         events: List.of(_activeSessionEvents)
           ..add(
             TripAlertEvent(
-              timeLabel: _nowTimeLabel(),
+              timeLabel: 'End',
               title: 'Trip Completed • Score $_activeSafetyScore/100',
-              description: 'Session synced to Trip History.',
+              description: 'Session saved to Trip History.',
               type: MonitoringStatus.normal,
             ),
           ),
@@ -1401,12 +1174,12 @@ class DriveSafeState extends ChangeNotifier {
     }
     _isDriving = false;
     _isDrivingPaused = false;
-    _isOutgoingCallActive = false;
     _monitoringStatus = MonitoringStatus.normal;
     notifyListeners();
     return created;
   }
 
+  // Trip History Demo State Controls
   void setHistoryViewState(HistoryViewState state) {
     _historyViewState = state;
     notifyListeners();
@@ -1562,7 +1335,6 @@ class DriveSafeState extends ChangeNotifier {
   void dispose() {
     _remoteConfigPoller?.cancel();
     _drivingTicker?.cancel();
-    VisionBridge.stopDrivingMonitor();
     super.dispose();
   }
 }

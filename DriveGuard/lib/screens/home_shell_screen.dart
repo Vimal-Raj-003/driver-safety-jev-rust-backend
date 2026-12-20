@@ -3,7 +3,6 @@ import '../models/app_models.dart';
 import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
-import '../widgets/common_widgets.dart';
 import 'alerts_sos_screens.dart';
 import 'driving_mode_screen.dart';
 import 'home_tab_screen.dart';
@@ -31,183 +30,19 @@ class HomeShellScreen extends StatefulWidget {
 
 class HomeShellScreenState extends State<HomeShellScreen> {
   late int _currentTab;
-  Route<void>? _activeAlertRoute;
 
   @override
   void initState() {
     super.initState();
     _currentTab = widget.initialTab;
-    _bindLiveSafetyHooks();
-  }
-
-  @override
-  void didUpdateWidget(covariant HomeShellScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.appState != widget.appState) {
-      _unbindLiveSafetyHooks(oldWidget.appState);
-      _bindLiveSafetyHooks();
-    }
-  }
-
-  @override
-  void dispose() {
-    _unbindLiveSafetyHooks(widget.appState);
-    super.dispose();
-  }
-
-  void _bindLiveSafetyHooks() {
-    widget.appState.onLiveDrowsinessTriggered = () {
-      if (!mounted) return;
-      _pushDrowsinessAlertScreen(fromLiveVision: true);
-    };
-    widget.appState.onLiveDistractionTriggered = () {
-      if (!mounted) return;
-      _pushDistractionAlertScreen(fromLiveVision: true);
-    };
-    widget.appState.onLiveSosTriggered = () {
-      if (!mounted) return;
-      openAccidentSos();
-    };
-    widget.appState.onLiveAwakeRecovered = () {
-      if (!mounted) return;
-      _dismissActiveAlertRouteIfOpen(showAwakeToast: true);
-    };
-  }
-
-  void _unbindLiveSafetyHooks(DriveSafeState s) {
-    s.onLiveDrowsinessTriggered = null;
-    s.onLiveDistractionTriggered = null;
-    s.onLiveSosTriggered = null;
-    s.onLiveAwakeRecovered = null;
-  }
-
-  void _dismissActiveAlertRouteIfOpen({bool showAwakeToast = false}) {
-    final route = _activeAlertRoute;
-    _activeAlertRoute = null;
-    if (route != null && route.isActive) {
-      Navigator.of(context).removeRoute(route);
-      if (showAwakeToast && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF065F46),
-            duration: Duration(seconds: 2),
-            content: Text(
-              'Eyes Open Recognized — Alarm silenced & monitoring resumed!',
-            ),
-          ),
-        );
-      }
-    }
   }
 
   void switchToTab(int tabIndex) {
-    _activeAlertRoute = null;
     Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() => _currentTab = tabIndex);
   }
 
-  /// Quick-Share-style "Open Location" prompt before starting a monitored drive
-  Future<void> _promptOpenLocationThenStartDriving({
-    int initialTabIndex = 0,
-  }) async {
-    if (!widget.appState.locationConfirmedForDrive) {
-      final confirmed = await showModalBottomSheet<bool>(
-        context: context,
-        backgroundColor: Colors.white,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        builder: (ctx) {
-          final primary = widget.appState.primaryEmergencyContact;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.borderBlueGrey,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryBlue.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.my_location_rounded,
-                      color: AppColors.primaryBlue,
-                      size: 30,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Open Location to Start Driving',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.navyDark,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Turn on device location so DriveGuard can automatically share your live GPS incident place and call ${primary.name} (${primary.relation}) if you do not wake up within ${widget.appState.sosCountdownDuration} seconds.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.4,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  PrimaryGradientButton(
-                    label: 'Turn On Location & Start Driving',
-                    icon: Icons.location_on_rounded,
-                    onPressed: () => Navigator.pop(ctx, true),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text(
-                      'Not Now',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-
-      if (confirmed != true || !mounted) return;
-      await widget.appState.confirmAndEnableDeviceLocation();
-    }
-
-    if (!mounted) return;
-    _pushDrivingModeScreen(initialTabIndex: initialTabIndex);
-  }
-
-  void openDrivingMode({int initialTabIndex = 0, bool skipLocationPrompt = false}) {
-    if (skipLocationPrompt || widget.appState.isDriving) {
-      _pushDrivingModeScreen(initialTabIndex: initialTabIndex);
-    } else {
-      _promptOpenLocationThenStartDriving(initialTabIndex: initialTabIndex);
-    }
-  }
-
-  void _pushDrivingModeScreen({int initialTabIndex = 0}) {
+  void openDrivingMode({int initialTabIndex = 0}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (ctx) => DrivingModeScreen(
@@ -242,80 +77,42 @@ class HomeShellScreenState extends State<HomeShellScreen> {
 
   void openDrowsinessAlert() {
     widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.drowsy);
-    _pushDrowsinessAlertScreen(fromLiveVision: false);
-  }
-
-  void _pushDrowsinessAlertScreen({required bool fromLiveVision}) {
-    if (_activeAlertRoute != null && _activeAlertRoute!.isActive) return;
-    late final MaterialPageRoute<void> route;
-    route = MaterialPageRoute<void>(
-      builder: (ctx) => DrowsinessAlertScreen(
-        appState: widget.appState,
-        onDismissResume: () {
-          if (_activeAlertRoute == route) _activeAlertRoute = null;
-          Navigator.pop(ctx);
-        },
-        onFindRestStop: () {
-          if (_activeAlertRoute == route) _activeAlertRoute = null;
-          Navigator.pop(ctx);
-          openNavigationRoute();
-        },
-        onAutoEscalateToSos: () {
-          if (_activeAlertRoute == route) _activeAlertRoute = null;
-          Navigator.pop(ctx);
-          openAccidentSos(autoDispatchedFromSleep: true);
-        },
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => DrowsinessAlertScreen(
+          appState: widget.appState,
+          onDismissResume: () => Navigator.pop(ctx),
+          onFindRestStop: () {
+            Navigator.pop(ctx);
+            openNavigationRoute();
+          },
+        ),
       ),
     );
-    _activeAlertRoute = route;
-    Navigator.of(context).push(route).whenComplete(() {
-      if (_activeAlertRoute == route) _activeAlertRoute = null;
-    });
   }
 
   void openDistractionAlert() {
     widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.distracted);
-    _pushDistractionAlertScreen(fromLiveVision: false);
-  }
-
-  void _pushDistractionAlertScreen({required bool fromLiveVision}) {
-    if (_activeAlertRoute != null && _activeAlertRoute!.isActive) return;
-    late final MaterialPageRoute<void> route;
-    route = MaterialPageRoute<void>(
-      builder: (ctx) => DistractionAlertScreen(
-        appState: widget.appState,
-        onDismissResume: () {
-          if (_activeAlertRoute == route) _activeAlertRoute = null;
-          Navigator.pop(ctx);
-        },
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => DistractionAlertScreen(
+          appState: widget.appState,
+          onDismissResume: () => Navigator.pop(ctx),
+        ),
       ),
     );
-    _activeAlertRoute = route;
-    Navigator.of(context).push(route).whenComplete(() {
-      if (_activeAlertRoute == route) _activeAlertRoute = null;
-    });
   }
 
-  void openAccidentSos({bool autoDispatchedFromSleep = false}) {
-    _dismissActiveAlertRouteIfOpen();
-    if (!autoDispatchedFromSleep) {
-      widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.accident);
-    }
-    late final MaterialPageRoute<void> route;
-    route = MaterialPageRoute<void>(
-      builder: (ctx) => AccidentSosScreen(
-        appState: widget.appState,
-        autoDispatchedFromSleep: autoDispatchedFromSleep,
-        onCancelSafe: () {
-          if (_activeAlertRoute == route) _activeAlertRoute = null;
-          Navigator.pop(ctx);
-        },
+  void openAccidentSos() {
+    widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.accident);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => AccidentSosScreen(
+          appState: widget.appState,
+          onCancelSafe: () => Navigator.pop(ctx),
+        ),
       ),
     );
-    _activeAlertRoute = route;
-    Navigator.of(context).push(route).whenComplete(() {
-      if (_activeAlertRoute == route) _activeAlertRoute = null;
-    });
   }
 
   void openTripDetails(TripRecord trip) {
@@ -375,7 +172,6 @@ class HomeShellScreenState extends State<HomeShellScreen> {
           appState: widget.appState,
           onBack: () => Navigator.pop(ctx),
           onLogout: () {
-            _activeAlertRoute = null;
             Navigator.of(context).popUntil((route) => route.isFirst);
             widget.appState.logout();
             widget.onLoggedOut();
@@ -397,7 +193,7 @@ class HomeShellScreenState extends State<HomeShellScreen> {
             onOpenNavigation: openNavigationRoute,
             onOpenFaceSetup: openFaceRegistration,
             onOpenEmergencyContacts: openEmergencyContacts,
-            onTriggerEmergencySos: () => openAccidentSos(),
+            onTriggerEmergencySos: openAccidentSos,
             onOpenTrips: () => setState(() => _currentTab = 1),
             onOpenSettings: openSettings,
             onOpenTripDetails: openTripDetails,
@@ -410,7 +206,7 @@ class HomeShellScreenState extends State<HomeShellScreen> {
           SafetyCenterTabScreen(
             appState: widget.appState,
             onManageContacts: openEmergencyContacts,
-            onTriggerSos: () => openAccidentSos(),
+            onTriggerSos: openAccidentSos,
             onTriggerDrowsinessDemo: openDrowsinessAlert,
             onTriggerDistractionDemo: openDistractionAlert,
             onOpenSettings: openSettings,
@@ -428,9 +224,7 @@ class HomeShellScreenState extends State<HomeShellScreen> {
           body: Container(
             width: double.infinity,
             height: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: AppColors.pageBackgroundGradient,
-            ),
+            decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
             child: SafeArea(
               bottom: false,
               child: Column(
@@ -452,8 +246,7 @@ class HomeShellScreenState extends State<HomeShellScreen> {
           bottomNavigationBar: Container(
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
               boxShadow: [
                 BoxShadow(
                   color: const Color(0xFF1E64C8).withValues(alpha: 0.1),
@@ -465,8 +258,7 @@ class HomeShellScreenState extends State<HomeShellScreen> {
             child: SafeArea(
               top: false,
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -535,9 +327,7 @@ class _BottomNavItem extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         decoration: BoxDecoration(
-          color: selected
-              ? AppColors.primaryBlue.withValues(alpha: 0.1)
-              : Colors.transparent,
+          color: selected ? AppColors.primaryBlue.withValues(alpha: 0.1) : Colors.transparent,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(

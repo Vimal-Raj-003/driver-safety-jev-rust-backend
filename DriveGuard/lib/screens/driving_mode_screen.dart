@@ -1,5 +1,4 @@
-﻿import 'dart:math' as math;
-import 'package:material_ui/material_ui.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -35,50 +34,19 @@ class DrivingModeScreen extends StatefulWidget {
   State<DrivingModeScreen> createState() => _DrivingModeScreenState();
 }
 
-class _DrivingModeScreenState extends State<DrivingModeScreen>
-    with SingleTickerProviderStateMixin {
+class _DrivingModeScreenState extends State<DrivingModeScreen> {
   late int _viewIndex;
-  late final AnimationController _roadTicker;
-  final ValueNotifier<double> _roadPhase = ValueNotifier<double>(0.0);
-  Duration _lastTick = Duration.zero;
 
   @override
   void initState() {
     super.initState();
     _viewIndex = widget.initialTabIndex;
-    _roadTicker = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 10),
-    )..addListener(_onRoadTick);
-    _roadTicker.repeat();
 
     if (!widget.appState.isDriving) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         widget.appState.startDriving();
       });
     }
-  }
-
-  void _onRoadTick() {
-    final now = _roadTicker.lastElapsedDuration ?? Duration.zero;
-    final dt = (now - _lastTick).inMicroseconds / 1000000.0;
-    _lastTick = now;
-    if (dt <= 0 || dt > 0.25) return;
-
-    final s = widget.appState;
-    if (_viewIndex == 0 && !s.isDrivingPaused && s.currentSpeedKmh > 0) {
-      // Scale road & tree scroll speed directly with km/h
-      final speedFactor = s.currentSpeedKmh / 65.0;
-      _roadPhase.value = (_roadPhase.value + dt * 0.85 * speedFactor) % 1.0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _roadTicker.removeListener(_onRoadTick);
-    _roadTicker.dispose();
-    _roadPhase.dispose();
-    super.dispose();
   }
 
   Color _statusColor(MonitoringStatus s) {
@@ -111,246 +79,6 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                 ),
         );
       },
-    );
-  }
-
-  /// Image 1 Screen #5: 72 km/h Speedometer + 80 Speed Limit + Highway Car View + Bottom Metrics
-  Widget _buildSpeedometerView(DriveSafeState s) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Full-bleed realistic 3D highway & white sedan with subtle speed motion
-        ValueListenableBuilder<double>(
-          valueListenable: _roadPhase,
-          builder: (context, phase, child) {
-            final bounce = (!s.isDrivingPaused && s.currentSpeedKmh > 0)
-                ? math.sin(phase * math.pi * 14) *
-                    (0.6 + (s.currentSpeedKmh / 110.0) * 1.1)
-                : 0.0;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Transform.translate(
-                  offset: Offset(0, bounce),
-                  child: child,
-                ),
-                CustomPaint(
-                  painter: _SpeedMotionOverlayPainter(
-                    phase: phase,
-                    speedKmh: s.currentSpeedKmh,
-                    isPaused: s.isDrivingPaused,
-                  ),
-                ),
-              ],
-            );
-          },
-          child: Image.asset(
-            'assets/images/highway_car_rear.jpg',
-            fit: BoxFit.cover,
-            alignment: Alignment.bottomCenter,
-            errorBuilder: (_, _, _) => Container(
-              decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
-            ),
-          ),
-        ),
-        // Soft sky fade on top so speedometer text pops crisply
-        Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: const [0.0, 0.44, 0.76, 1.0],
-              colors: [
-                const Color(0xFFE9F4FF).withValues(alpha: 0.90),
-                const Color(0xFFE9F4FF).withValues(alpha: 0.45),
-                Colors.black.withValues(alpha: 0.10),
-                Colors.black.withValues(alpha: 0.55),
-              ],
-            ),
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
-            child: Column(
-              children: [
-                // Top Bar matching Driver Monitoring exact Y-position
-                Row(
-                  children: [
-                    _CircleIconBtn(
-                      icon: Icons.arrow_back_rounded,
-                      onTap: widget.onBack,
-                    ),
-                    const Expanded(
-                      child: Text(
-                        'Driving HUD',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 18.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.navyDark,
-                        ),
-                      ),
-                    ),
-                    _CircleIconBtn(
-                      icon: Icons.sos_rounded,
-                      iconColor: AppColors.dangerRed,
-                      onTap: () {
-                        s.setSimulatedMonitoringStatus(MonitoringStatus.accident);
-                        widget.onOpenAccidentSos();
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                _buildModeSegmentedToggle(),
-                const SizedBox(height: 16),
-                // Circular 72 km/h Speedometer Gauge (comfortably centered in sky)
-                SpeedometerArcGauge(
-                  speedKmh: s.currentSpeedKmh,
-                  speedLimit: s.speedLimitKmh,
-                ),
-                // Speed Demo Slider pill
-                Container(
-                  margin: const EdgeInsets.only(top: 14),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.86),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    children: [
-                      const Text(
-                        'Speed',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navyMuted,
-                        ),
-                      ),
-                      Expanded(
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                          ),
-                          child: Slider(
-                            value: s.currentSpeedKmh.toDouble(),
-                            min: 0,
-                            max: 110,
-                            onChanged: (val) => s.setSimulatedSpeed(val.round()),
-                          ),
-                        ),
-                      ),
-                      InkWell(
-                        onTap: widget.onOpenNavigation,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                          child: Row(
-                            children: [
-                              Icon(Icons.navigation_rounded,
-                                  size: 14, color: AppColors.primaryBlue),
-                              SizedBox(width: 3),
-                              Text(
-                                'Map',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primaryBlue,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Spacer(),
-                // Quick AI Alert Simulation Triggers Strip
-                _buildDemoAlertTriggersBar(s),
-                const SizedBox(height: 10),
-                // Frosted Glass Bottom Metrics Card (12.4 Distance | 18 min Duration | 82%/94% Safety)
-                GlassCard(
-                  color: Colors.white.withValues(alpha: 0.88),
-                  padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _HudStatColumn(
-                        icon: Icons.place_rounded,
-                        value: '${s.activeDistanceKm}',
-                        label: 'Distance (km)',
-                      ),
-                      Container(width: 1, height: 32, color: AppColors.borderBlueGrey),
-                      _HudStatColumn(
-                        icon: Icons.schedule_rounded,
-                        value: '${s.activeDurationMinutes} min',
-                        label: 'Duration',
-                      ),
-                      Container(width: 1, height: 32, color: AppColors.borderBlueGrey),
-                      _HudStatColumn(
-                        icon: Icons.shield_outlined,
-                        value: '${s.activeSafetyScore}%',
-                        label: 'Safety',
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // Bottom Pause & End Trip Controls matching Image 1 Screen #5
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    GestureDetector(
-                      onTap: s.togglePauseDriving,
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: AppColors.softCardShadow,
-                        ),
-                        child: Icon(
-                          s.isDrivingPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                          color: AppColors.navyDark,
-                          size: 28,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.navyDark,
-                        minimumSize: const Size(140, 48),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                      ),
-                      onPressed: () {
-                        final saved = s.stopDriving(saveTrip: true);
-                        if (saved != null) {
-                          widget.onEndTripWithSummary(saved);
-                        } else {
-                          widget.onBack();
-                        }
-                      },
-                      icon: const Icon(Icons.stop_circle_outlined, size: 19),
-                      label: const Text(
-                        'End & Summary',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 
@@ -435,14 +163,11 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                   child: SingleChildScrollView(
                     child: Column(
                       children: [
-                        // Main Live Driver Camera Card + Eye Alertness Badge
+                        // Main Animated Driver Camera Card + "Eyes Open" Badge
                         DriverFaceMonitorCard(
                           status: s.monitoringStatus,
                           height: 262,
                           showStatusPill: true,
-                          useLiveCamera: true,
-                          isNightMode: s.isNightEnvironment,
-                          customPillText: s.cameraStatusPillText,
                         ),
                         const SizedBox(height: 20),
 
@@ -490,7 +215,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text(
-                                    'Eye & Gravity Kinematics',
+                                    'Blink & Attention Telemetry (Simulated)',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
@@ -498,7 +223,9 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                                     ),
                                   ),
                                   Text(
-                                    'EAR: ${s.liveEar.toStringAsFixed(2)} • ${s.liveGForce.toStringAsFixed(2)}G • ${s.isNightEnvironment ? "Night" : "Day"}',
+                                    s.monitoringStatus == MonitoringStatus.normal
+                                        ? 'EAR: 0.31 • Stable'
+                                        : 'EAR: 0.12 • ALERT!',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
@@ -569,7 +296,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Text(
-                  'Driving HUD',
+                  'Live Map',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12.5,
@@ -599,7 +326,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
           const Padding(
             padding: EdgeInsets.only(left: 4, bottom: 6),
             child: Text(
-              'QUICK SAFETY ALERT TRIGGERS:',
+              'SIMULATE AI DETECTION STATES (DEMO):',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
@@ -656,12 +383,10 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
 
 class _CircleIconBtn extends StatelessWidget {
   final IconData icon;
-  final Color iconColor;
   final VoidCallback onTap;
 
   const _CircleIconBtn({
     required this.icon,
-    this.iconColor = AppColors.navyDark,
     required this.onTap,
   });
 
@@ -678,53 +403,8 @@ class _CircleIconBtn extends StatelessWidget {
           shape: BoxShape.circle,
           boxShadow: AppColors.softCardShadow,
         ),
-        child: Icon(icon, color: iconColor, size: 20),
+        child: Icon(icon, color: AppColors.navyDark, size: 20),
       ),
-    );
-  }
-}
-
-class _HudStatColumn extends StatelessWidget {
-  final IconData icon;
-  final String value;
-  final String label;
-
-  const _HudStatColumn({
-    required this.icon,
-    required this.value,
-    required this.label,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: AppColors.primaryBlue),
-            const SizedBox(width: 4),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w800,
-                color: AppColors.navyDark,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 11,
-            color: AppColors.textSecondary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -810,62 +490,3 @@ class _SimChip extends StatelessWidget {
   }
 }
 
-class _SpeedMotionOverlayPainter extends CustomPainter {
-  final double phase;
-  final int speedKmh;
-  final bool isPaused;
-
-  const _SpeedMotionOverlayPainter({
-    required this.phase,
-    required this.speedKmh,
-    required this.isPaused,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (isPaused || speedKmh < 20) return;
-
-    final w = size.width;
-    final h = size.height;
-    final intensity = ((speedKmh - 15) / 95.0).clamp(0.0, 1.0);
-    final vanish = Offset(w * 0.50, h * 0.54);
-
-    // Subtle radial perspective wind streaks along left & right highway edges
-    const streakCount = 10;
-    final streakPaint = Paint()
-      ..strokeCap = StrokeCap.round;
-
-    for (int i = 0; i < streakCount; i++) {
-      final side = i.isEven ? -1.0 : 1.0;
-      final t = ((i / streakCount) + phase * 1.4) % 1.0;
-      final p0 = math.pow(t, 2.0).toDouble();
-      final p1 = math.pow((t + 0.10).clamp(0.0, 1.0), 2.0).toDouble();
-      if (p1 <= p0) continue;
-
-      final angleOffset = 0.22 + (i % 3) * 0.12;
-      final dirX = side * (0.55 + angleOffset);
-      final dirY = 0.42 + (i % 2) * 0.16;
-
-      final start = Offset(
-        vanish.dx + dirX * w * (0.14 + p0 * 0.72),
-        vanish.dy + dirY * h * (0.04 + p0 * 0.46),
-      );
-      final end = Offset(
-        vanish.dx + dirX * w * (0.14 + p1 * 0.72),
-        vanish.dy + dirY * h * (0.04 + p1 * 0.46),
-      );
-
-      streakPaint
-        ..color = Colors.white.withValues(alpha: (0.10 + p0 * 0.26) * intensity)
-        ..strokeWidth = 1.1 + p1 * 1.8;
-      canvas.drawLine(start, end, streakPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SpeedMotionOverlayPainter oldDelegate) {
-    return oldDelegate.phase != phase ||
-        oldDelegate.speedKmh != speedKmh ||
-        oldDelegate.isPaused != isPaused;
-  }
-}

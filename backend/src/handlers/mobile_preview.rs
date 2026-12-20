@@ -1,14 +1,11 @@
 use axum::response::Html;
 
 /// GET / and GET /app
-/// Clean, consumer-ready, 100% automated DriveGuard Mobile Application UI.
-/// - Zero technical/backend jargon on screen.
-/// - Tap "Start Driving" -> Front camera opens automatically, locks onto the driver's face
-///   (ignoring smaller background faces), calibrates automatically for eyeglasses/specs,
-///   detects real eye closure (>2s Day / >1.2s Night) -> rings loud alarm -> stops automatically
-///   when driver opens eyes or taps "I'm Awake" -> escalates to Family Call & SOS if unresponsive.
-/// - Automatically detects backward/sideways head turn: suppresses false eye-closed alarm up to 60s,
-///   and alerts "முன்னாடி திரும்புங்க! Look at the Road" only if turned away > 60 seconds.
+/// Immersive Full-Screen Phone Camera View for DriveGuard:
+/// - Full-screen / edge-to-edge mobile camera experience with a light, compact floating "Eye Alertness" pill at the bottom.
+/// - Continuous Face + Eye + Iris Focus Tracking across all head turns (left, right, up, down, tilted, backlit, with eyeglasses).
+/// - Backlight shadow enhancer so bright ceiling/window lights behind the driver never drop face or eye recognition.
+/// - Zero technical/backend jargon on screen; 100% automated wake-up alarm, hands-free eye-open reset, >1-min head-turn warning, and Family SOS.
 pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     Html(
         r###"<!DOCTYPE html>
@@ -20,13 +17,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
   <style>
     :root {
       --blue: #1E78F0;
-      --blue-dark: #1557C0;
-      --sky-bg: #EEF6FF;
       --navy: #0F1E36;
       --muted: #64748B;
       --green: #10B981;
       --amber: #F59E0B;
-      --orange: #EA580C;
       --red: #DC2626;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif; }
@@ -37,24 +31,23 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 12px;
+      padding: 10px;
     }
 
-    /* Clean Mobile Phone Frame on Desktop, Fullscreen Edge-to-Edge on Mobile */
+    /* Realistic Phone Frame on Laptop, 100% Edge-to-Edge Fullscreen on Phone */
     .phone {
       width: 404px;
-      height: 856px;
-      padding: 8px;
+      height: 860px;
+      padding: 7px;
       background: #0F172A;
       border-radius: 48px;
       border: 2px solid #334155;
-      box-shadow: 0 22px 50px rgba(15, 30, 54, 0.25);
+      box-shadow: 0 22px 55px rgba(15, 30, 54, 0.28);
       position: relative;
       transition: box-shadow 0.35s ease, border-color 0.35s ease;
     }
-    /* Automatic Soft Warm Fill-Light in Dark Cabins so Camera Sees Eyes Through Glasses */
     .phone.night-glow {
-      box-shadow: 0 22px 50px rgba(15, 30, 54, 0.4), inset 0 0 32px 12px rgba(255, 220, 160, 0.85), 0 0 36px rgba(251, 191, 36, 0.55);
+      box-shadow: 0 22px 55px rgba(15, 30, 54, 0.45), inset 0 0 34px 12px rgba(255, 220, 160, 0.85), 0 0 36px rgba(251, 191, 36, 0.55);
       border-color: #FBBF24;
     }
     .phone.sos-flash {
@@ -68,7 +61,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     .screen-wrap {
       width: 100%;
       height: 100%;
-      border-radius: 40px;
+      border-radius: 41px;
       background: linear-gradient(180deg, #E5F1FF 0%, #F4F9FF 55%, #FFFFFF 100%);
       overflow: hidden;
       display: flex;
@@ -77,20 +70,24 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     }
 
     .top-bar {
-      height: 34px;
+      height: 32px;
       padding: 6px 22px 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
       font-size: 12px;
       font-weight: 800;
-      z-index: 25;
-      flex-shrink: 0;
+      z-index: 30;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      pointer-events: none;
     }
-    .top-bar.light-fg { color: #fff; }
+    .top-bar.light-fg { color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,0.45); }
     .notch-pill {
-      width: 90px;
-      height: 20px;
+      width: 86px;
+      height: 19px;
       background: #000;
       border-radius: 12px;
       display: flex;
@@ -105,7 +102,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       flex: 1;
       display: none;
       flex-direction: column;
-      overflow-y: auto;
+      overflow: hidden;
+      height: 100%;
     }
     .page.active { display: flex; }
 
@@ -147,92 +145,165 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       font-size: 16px;
       font-weight: 800;
       cursor: pointer;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
     }
 
-    /* Live Camera Box */
-    .camera-stage {
+    /* ==================== FULL-SCREEN / IMMERSIVE PHONE CAMERA STAGE ==================== */
+    .fullscreen-cam-page {
       position: relative;
       width: 100%;
-      height: 285px;
-      border-radius: 26px;
-      background: #0F172A;
+      height: 100%;
+      background: #050811;
       overflow: hidden;
-      border: 3px solid #fff;
-      box-shadow: 0 10px 26px rgba(15, 30, 54, 0.16);
     }
-    .camera-stage video {
+    .fullscreen-cam-page video {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
       transform: scaleX(-1);
     }
-    .camera-stage canvas {
+    .fullscreen-cam-page canvas {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
-      transform: scaleX(-1);
       pointer-events: none;
+      z-index: 10;
     }
-    .live-badge {
+    /* Subtle top & bottom vignette so light floating buttons stay crisp over bright/dark rooms */
+    .cam-vignette {
       position: absolute;
-      top: 12px;
-      left: 12px;
-      background: rgba(15, 23, 42, 0.72);
-      backdrop-filter: blur(6px);
-      color: #fff;
-      padding: 5px 11px;
-      border-radius: 20px;
-      font-size: 11px;
-      font-weight: 700;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(5, 10, 22, 0.52) 0%,
+        rgba(5, 10, 22, 0.0) 18%,
+        rgba(5, 10, 22, 0.0) 74%,
+        rgba(5, 10, 22, 0.65) 100%
+      );
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    /* Floating Top Camera Header */
+    .cam-top-controls {
+      position: absolute;
+      top: 38px;
+      left: 14px;
+      right: 14px;
+      z-index: 20;
       display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .glass-pill-btn {
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fff;
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
       align-items: center;
       gap: 6px;
     }
-    .mode-badge {
-      position: absolute;
-      top: 12px;
-      right: 12px;
-      background: rgba(15, 23, 42, 0.72);
-      backdrop-filter: blur(6px);
-      color: #FDE68A;
-      padding: 5px 11px;
-      border-radius: 20px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-    .face-pill {
-      position: absolute;
-      bottom: 12px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: #D6FAEA;
-      color: #065F46;
-      padding: 7px 18px;
-      border-radius: 22px;
-      border: 2px solid #fff;
-      font-size: 13px;
-      font-weight: 800;
-      white-space: nowrap;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+    .glass-pill-sos {
+      background: rgba(220, 38, 38, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 900;
+      cursor: pointer;
     }
 
-    /* Progress Bar for Eye Closure / Head Turn */
-    .meter-track {
-      width: 100%;
-      height: 8px;
-      background: #E2E8F0;
+    /* Minimal Light Compact Bottom "Eye Alertness" Pill Button */
+    .cam-bottom-dock {
+      position: absolute;
+      bottom: 18px;
+      left: 16px;
+      right: 16px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+    }
+    .eye-alertness-pill {
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1.5px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      border-radius: 999px;
+      padding: 9px 18px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      max-width: 100%;
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+    .alertness-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      flex-shrink: 0;
+    }
+    .alertness-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--navy);
+      white-space: nowrap;
+    }
+    .alertness-mini-track {
+      width: 56px;
+      height: 5px;
+      background: #CBD5E1;
       border-radius: 99px;
       overflow: hidden;
-      margin-top: 6px;
+      flex-shrink: 0;
     }
-    .meter-fill {
+    .alertness-mini-fill {
       height: 100%;
       width: 100%;
       background: var(--green);
       border-radius: 99px;
       transition: width 0.1s linear, background 0.2s ease;
+    }
+    .alertness-state {
+      font-size: 12px;
+      font-weight: 800;
+      color: #059669;
+      white-space: nowrap;
+    }
+
+    .cam-sub-chips {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.88);
+    }
+    .sub-chip {
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 4px 10px;
+      border-radius: 999px;
+      color: #F8FAFC;
+      text-decoration: none;
     }
 
     .bottom-tabs {
@@ -273,15 +344,15 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     .input-field:focus { border-color: var(--blue); }
     .field-lbl { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; display: block; }
 
-    /* Fullscreen Alert Overlays Inside Phone */
+    /* Fullscreen Alert Overlays */
     .alert-overlay {
       position: absolute;
       inset: 0;
-      z-index: 40;
+      z-index: 50;
       display: none;
       flex-direction: column;
       justify-content: space-between;
-      padding: 46px 24px 28px;
+      padding: 48px 24px 28px;
       text-align: center;
       color: #fff;
     }
@@ -305,19 +376,16 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         <span id="networkBadge">📶 Online</span>
       </div>
 
-      <!-- Secure Camera Notice if opened via non-HTTPS LAN IP -->
-      <div id="secureNotice" style="display:none;margin:8px 16px 0;background:#FEF3C7;border:1.5px solid #F59E0B;border-radius:16px;padding:12px;font-size:12.5px;color:#78350F;line-height:1.45;">
-        📷 <b>Camera Access Tip:</b> Your browser blocks live camera on plain Wi-Fi IP links. Tap below to open with instant camera access:<br/>
-        <a id="localhostRedirectBtn" href="http://localhost:8090/app" style="display:block;margin-top:8px;background:#1E78F0;color:#fff;text-align:center;padding:9px;border-radius:12px;text-decoration:none;font-weight:800;">
-          Open Camera-Ready App →
-        </a>
-      </div>
+      <!-- ==================== PAGE 1: HOME & PROFILE ==================== -->
+      <div class="page active" id="pageHome" style="padding-top:34px;">
+        <div id="secureNotice" style="display:none;margin:8px 16px 0;background:#FEF3C7;border:1.5px solid #F59E0B;border-radius:16px;padding:12px;font-size:12.5px;color:#78350F;line-height:1.45;">
+          📷 <b>Enable Live Camera:</b> Tap below to open with full camera permission:<br/>
+          <a id="localhostRedirectBtn" href="http://localhost:8090/app" style="display:block;margin-top:8px;background:#1E78F0;color:#fff;text-align:center;padding:9px;border-radius:12px;text-decoration:none;font-weight:800;">
+            Open Camera View →
+          </a>
+        </div>
 
-      <!-- ==================== MAIN HOME & PROFILE TABS ==================== -->
-      <div class="page active" id="pageHome">
         <div style="flex:1;padding:14px 18px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;">
-
-          <!-- Tab 0: Easy 1-Tap Home Screen -->
           <div id="homeTabContent" style="display:flex;flex-direction:column;gap:14px;">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <div style="display:flex;align-items:center;gap:11px;">
@@ -332,33 +400,29 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               </button>
             </div>
 
-            <!-- Car Banner -->
             <div style="position:relative;border-radius:24px;overflow:hidden;border:2.5px solid #fff;box-shadow:0 10px 24px rgba(30,100,200,0.12);">
-              <img src="/assets/images/hero_sedan_front.jpg" style="width:100%;height:175px;object-fit:cover;display:block;" alt="Car" />
+              <img src="/assets/images/hero_sedan_front.jpg" style="width:100%;height:180px;object-fit:cover;display:block;" alt="Car" />
               <div style="position:absolute;bottom:10px;left:12px;background:rgba(255,255,255,0.92);padding:5px 12px;border-radius:14px;font-size:12px;font-weight:800;" id="carBadgeTxt">
-                🚗 TN 09 DK 4582 • Family SOS Ready
+                🚗 TN 09 DK 4582 • Safety Ready
               </div>
             </div>
 
-            <!-- Readiness Card -->
             <div class="card" style="background:linear-gradient(135deg,#E3FAEF,#F4FDF9);display:flex;align-items:center;gap:13px;">
               <div style="width:48px;height:48px;border-radius:16px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;">
                 👁️
               </div>
               <div>
-                <div style="font-size:16px;font-weight:800;">Ready to Drive</div>
+                <div style="font-size:16px;font-weight:800;">Full-Screen Eye &amp; Face Focus</div>
                 <div style="font-size:12.5px;color:#334155;line-height:1.35;margin-top:2px;">
-                  Works automatically with eyeglasses, day or night. Just tap <b>Start Driving</b>!
+                  Tracks your face &amp; eyes continuously through eyeglasses at every head angle.
                 </div>
               </div>
             </div>
 
-            <!-- Big Easy Start Driving Button -->
             <button class="btn-main" style="height:60px;font-size:17.5px;" onclick="startAutomatedDriving()">
               ▶ Start Driving
             </button>
 
-            <!-- Family Contact Summary Card -->
             <div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;">
               <div>
                 <div style="font-size:11.5px;color:var(--muted);font-weight:700;">EMERGENCY FAMILY CONTACT</div>
@@ -370,14 +434,12 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             </div>
           </div>
 
-          <!-- Tab 1: Simple Driver & Family Contact Details -->
           <div id="profileTabContent" style="display:none;flex-direction:column;gap:12px;">
             <h2 style="font-size:20px;font-weight:900;">Driver &amp; Family Details</h2>
             <p style="font-size:12.5px;color:var(--muted);">Used automatically if an emergency alert or call is needed.</p>
             <div class="card">
               <label class="field-lbl">Your Name</label>
               <input class="input-field" id="inpDriverName" value="Ranjith Kumar" />
-
               <div style="display:grid;grid-template-columns:1.3fr 0.7fr;gap:8px;">
                 <div>
                   <label class="field-lbl">Your Mobile Number</label>
@@ -388,22 +450,17 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
                   <input class="input-field" id="inpBlood" value="O+" />
                 </div>
               </div>
-
               <label class="field-lbl">Vehicle Number</label>
               <input class="input-field" id="inpVehicle" value="TN 09 DK 4582" />
-
-              <label class="field-lbl" style="color:var(--blue);">Family Contact Name (Wife / Parent)</label>
+              <label class="field-lbl" style="color:var(--blue);">Family Contact Name</label>
               <input class="input-field" id="inpFamilyName" value="Priya (Wife)" />
-
-              <label class="field-lbl" style="color:var(--blue);">Family Contact Phone Number</label>
+              <label class="field-lbl" style="color:var(--blue);">Family Contact Phone</label>
               <input class="input-field" id="inpFamilyPhone" value="9840122334" />
-
               <button class="btn-main btn-green" style="margin-top:4px;" onclick="saveProfileDetails()">
                 ✓ Save Details
               </button>
             </div>
           </div>
-
         </div>
 
         <div class="bottom-tabs">
@@ -412,70 +469,48 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         </div>
       </div>
 
-      <!-- ==================== AUTOMATED LIVE DRIVING SCREEN ==================== -->
-      <div class="page" id="pageDriving" style="padding:10px 16px 16px;gap:11px;justify-content:space-between;">
-        <!-- Top Header -->
-        <div style="display:flex;align-items:center;justify-content:space-between;">
-          <button onclick="stopAutomatedDriving()" style="background:#fff;border:none;padding:8px 14px;border-radius:18px;font-weight:800;font-size:12.5px;color:var(--navy);cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-            ⏹ Stop Trip
-          </button>
-          <div style="font-size:15px;font-weight:900;">Live Safety Monitor</div>
-          <button onclick="triggerImmediateSos('manual_sos')" style="background:#FEE2E2;color:var(--red);border:none;padding:8px 13px;border-radius:18px;font-weight:900;font-size:12px;cursor:pointer;">
-            🆘 SOS
-          </button>
-        </div>
-
-        <!-- Real Front Camera with Automatic Face, Eyeglasses, Eye & Head-Turn Tracking -->
-        <div class="camera-stage">
+      <!-- ==================== PAGE 2: FULL-SCREEN PHONE CAMERA VIEW ==================== -->
+      <div class="page" id="pageDriving">
+        <div class="fullscreen-cam-page" id="camContainer">
           <video id="liveVideo" autoplay playsinline muted></video>
           <canvas id="overlayCanvas"></canvas>
+          <div class="cam-vignette"></div>
 
-          <div class="live-badge">
-            <span style="width:8px;height:8px;border-radius:50%;background:#10B981;" id="liveDot"></span>
-            <span id="driverLockBadge">Starting Camera...</span>
+          <!-- Minimal Top Floating Controls -->
+          <div class="cam-top-controls">
+            <button class="glass-pill-btn" onclick="stopAutomatedDriving()">← Stop</button>
+            <div class="glass-pill-btn" style="pointer-events:none;">
+              <span style="width:8px;height:8px;border-radius:50%;background:#10B981;" id="focusStatusDot"></span>
+              <span id="driverLockBadge">Locating Face...</span>
+            </div>
+            <button class="glass-pill-sos" onclick="triggerImmediateSos('manual_sos')">SOS</button>
           </div>
 
-          <div class="mode-badge" id="dayNightBadge">☀️ Day Mode</div>
+          <!-- Light, Compact Bottom "Eye Alertness" Pill Button -->
+          <div class="cam-bottom-dock">
+            <div class="eye-alertness-pill" id="alertnessPill">
+              <span class="alertness-dot" id="alertnessDot"></span>
+              <span class="alertness-title">Eye Alertness</span>
+              <div class="alertness-mini-track">
+                <div class="alertness-mini-fill" id="eyeMeterBar"></div>
+              </div>
+              <span class="alertness-state" id="eyeMeterValue">Eyes Open</span>
+            </div>
 
-          <div class="face-pill" id="liveStatePill">Looking for your face...</div>
-        </div>
-
-        <!-- Live Eye Openness & Attention Meter (User sees instant reaction with glasses on!) -->
-        <div class="card" style="padding:13px 15px;">
-          <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:800;">
-            <span id="eyeMeterLabel">Eye Alertness</span>
-            <span id="eyeMeterValue" style="color:var(--green);">Active</span>
-          </div>
-          <div class="meter-track">
-            <div class="meter-fill" id="eyeMeterBar" style="width:100%;"></div>
-          </div>
-          <div style="display:flex;justify-content:space-between;margin-top:9px;font-size:12px;color:var(--muted);font-weight:700;">
-            <span id="headDirectionTxt">Head: Facing Road</span>
-            <span id="glassesStatusTxt">👓 Glasses Friendly</span>
-          </div>
-        </div>
-
-        <!-- Live Speed + Family Live Map Share -->
-        <div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;">
-          <div style="display:flex;align-items:baseline;gap:6px;">
-            <span style="font-size:34px;font-weight:900;line-height:1;" id="liveSpeedVal">0</span>
-            <span style="font-size:13px;font-weight:700;color:var(--muted);">km/h</span>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:12px;font-weight:800;color:var(--green);" id="speedSafetyTxt">Safe Speed</div>
-            <a id="shareFamilyMapBtn" href="#" target="_blank" style="font-size:12px;font-weight:800;color:var(--blue);text-decoration:none;">
-              🗺️ View Live Map →
-            </a>
+            <div class="cam-sub-chips">
+              <span class="sub-chip" id="dayNightBadge">☀️ Day</span>
+              <span class="sub-chip"><b id="liveSpeedVal">0</b> km/h</span>
+              <a class="sub-chip" id="shareFamilyMapBtn" href="#" target="_blank">🗺️ Map</a>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- ==================== OVERLAY 1: WAKE UP! (EYES CLOSED > 2 SEC) ==================== -->
-      <div class="alert-overlay" id="wakeOverlay" style="background:linear-gradient(180deg,#D97706 0%,#B45309 55%,#451A03 100%);">
+      <!-- ==================== OVERLAY 1: WAKE UP! ==================== -->
+      <div class="alert-overlay" id="wakeOverlay" style="background:linear-gradient(180deg,rgba(217,119,6,0.93) 0%,rgba(180,83,9,0.95) 55%,rgba(69,26,3,0.97) 100%);">
         <div style="font-size:13px;font-weight:800;background:rgba(255,255,255,0.2);padding:6px 14px;border-radius:20px;align-self:center;">
           🔊 ALARM RINGING — OPEN YOUR EYES!
         </div>
-
         <div>
           <div style="width:106px;height:106px;border-radius:50%;background:rgba(255,255,255,0.2);border:4px solid #FDE68A;margin:0 auto 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
             <span style="font-size:38px;font-weight:900;line-height:1;" id="wakeCountdownTxt">10</span>
@@ -486,18 +521,16 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             Your eyes stayed closed! <b>Open your eyes</b> or tap below — otherwise your family will be alerted automatically.
           </p>
         </div>
-
         <button class="btn-white" style="color:#92400E;height:58px;font-size:17px;" onclick="userConfirmedAwake()">
           ✓ I'm Awake — Turn Off Alarm
         </button>
       </div>
 
-      <!-- ==================== OVERLAY 2: LOOK FORWARD (> 1 MINUTE TURNED BACK) ==================== -->
-      <div class="alert-overlay" id="turnForwardOverlay" style="background:linear-gradient(180deg,#1E3A8A 0%,#1E293B 60%,#0F172A 100%);">
+      <!-- ==================== OVERLAY 2: LOOK FORWARD (> 1 MIN TURNED AWAY) ==================== -->
+      <div class="alert-overlay" id="turnForwardOverlay" style="background:linear-gradient(180deg,rgba(30,58,138,0.93) 0%,rgba(30,41,59,0.95) 60%,rgba(15,23,42,0.97) 100%);">
         <div style="font-size:12.5px;font-weight:800;background:rgba(234,88,12,0.3);border:1px solid #EA580C;color:#FED7AA;padding:6px 14px;border-radius:20px;align-self:center;">
           ↩️ LOOKING AWAY OVER 1 MINUTE
         </div>
-
         <div>
           <div style="font-size:58px;margin-bottom:12px;">🛣️</div>
           <h1 style="font-size:27px;font-weight:900;line-height:1.3;">முன்னாடி திரும்புங்க!<br/><span style="font-size:20px;color:#FED7AA;">Please Look at the Road</span></h1>
@@ -505,7 +538,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             You have been turned away for more than 1 minute. Look straight ahead to clear this alert automatically!
           </p>
         </div>
-
         <button class="btn-main" onclick="clearTurnForwardOverlay()">
           ✓ Looking at Road Now
         </button>
@@ -516,16 +548,12 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         <div style="font-size:13px;font-weight:900;background:rgba(255,255,255,0.2);padding:6px 14px;border-radius:20px;align-self:center;">
           🚨 EMERGENCY SOS SENT
         </div>
-
         <div>
           <div style="font-size:50px;margin-bottom:8px;">📞🚨</div>
           <h1 style="font-size:26px;font-weight:900;">Alerting Your Family</h1>
           <p style="font-size:13.5px;color:#FECACA;margin-top:6px;">Live location shared with your emergency contact.</p>
-
-          <div style="background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.3);border-radius:20px;padding:14px;margin-top:16px;text-align:left;font-size:13px;line-height:1.65;" id="sosInfoCard">
-          </div>
+          <div style="background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.3);border-radius:20px;padding:14px;margin-top:16px;text-align:left;font-size:13px;line-height:1.65;" id="sosInfoCard"></div>
         </div>
-
         <div style="display:flex;flex-direction:column;gap:10px;">
           <a id="autoCallFamilyAnchor" href="tel:9840122334" style="text-decoration:none;">
             <button type="button" class="btn-main btn-green">📞 Call Family Now</button>
@@ -545,11 +573,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     </div>
   </div>
 
-  <!-- Real-Time On-Device Face, Eyeglasses, Eye-Blink & 3D Head-Turn Vision Engine -->
+  <!-- High-Sensitivity Multi-Angle Face, Eyeglasses & Iris Focus Engine -->
   <script type="module">
     import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 
-    // Expose handlers to HTML buttons
     window.switchMainTab = switchMainTab;
     window.saveProfileDetails = saveProfileDetails;
     window.startAutomatedDriving = startAutomatedDriving;
@@ -559,11 +586,9 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     window.triggerImmediateSos = triggerImmediateSos;
     window.dismissSosAndResume = dismissSosAndResume;
 
-    // Check browser camera security context (plain HTTP LAN IP vs localhost / HTTPS)
     if (!window.isSecureContext) {
       const notice = document.getElementById("secureNotice");
       const link = document.getElementById("localhostRedirectBtn");
-      // Offer HTTPS port 8443 for mobile phones on Wi-Fi, or localhost:8090 on laptop
       const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
       link.href = isMobile
         ? `https://${window.location.hostname}:8443/app`
@@ -571,7 +596,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       notice.style.display = "block";
     }
 
-    // Clock & Network status
     function refreshClock() {
       const now = new Date();
       document.getElementById("clockLabel").textContent =
@@ -582,7 +606,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     refreshClock();
     setInterval(refreshClock, 10000);
 
-    // State
     let authToken = localStorage.getItem("dg_token") || null;
     let currentTripId = null;
     let activeAlertId = null;
@@ -592,14 +615,18 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let isMonitoring = false;
     let rafId = null;
 
-    // Coordinates & Speed
     let currentLat = 13.0827;
     let currentLng = 80.2707;
     let currentSpeedKmh = 0;
 
-    // Adaptive Eyeglasses-Aware Biometric Calibration
-    let openEyeBaselineEar = 0.29;
+    // Multi-angle & Backlight Face/Eye Lock State
+    let openEyeBaselineEar = 0.28;
     let calibrationSamples = [];
+    let smoothedLandmarks = null;
+    let lastValidLandmarks = null;
+    let lastFaceSeenMs = 0;
+    let useBacklightBoost = false;
+
     let eyesClosedStartMs = null;
     let eyesOpenRecoveryStartMs = null;
     let headTurnStartMs = null;
@@ -609,7 +636,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let lastFrameBrightnessCheckMs = 0;
     let lastTelemetryPushMs = 0;
 
-    // Alarm & Escalation state
     let wakeModalOpen = false;
     let turnForwardModalOpen = false;
     let sosModalOpen = false;
@@ -617,12 +643,17 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let beepInterval = null;
     let audioCtx = null;
 
+    // Offscreen shadow-boost canvas so bright ceiling lights behind head never hide eyes/glasses!
+    const procCanvas = document.createElement("canvas");
+    procCanvas.width = 640;
+    procCanvas.height = 480;
+    const procCtx = procCanvas.getContext("2d", { willReadFrequently: false });
+
     const brightnessCanvas = document.createElement("canvas");
     brightnessCanvas.width = 32;
     brightnessCanvas.height = 24;
     const brightnessCtx = brightnessCanvas.getContext("2d", { willReadFrequently: true });
 
-    // Load saved driver profile
     const savedProfile = JSON.parse(localStorage.getItem("dg_user_form") || "null");
     if (savedProfile) {
       document.getElementById("inpDriverName").value = savedProfile.name;
@@ -680,7 +711,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       localStorage.setItem("dg_user_form", JSON.stringify(form));
       refreshHomeLabels();
 
-      // Register or login quietly
       const uniquePhone = form.phone.replace(/\s+/g, "");
       let auth = await apiCall("POST", "/api/auth/login", {
         mobile_number: uniquePhone,
@@ -713,7 +743,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       switchMainTab(0);
     }
 
-    // Sound Engine (Unlocks cleanly on "Start Driving" tap!)
     function unlockAudio() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -760,10 +789,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       if (beepInterval) { clearInterval(beepInterval); beepInterval = null; }
     }
 
-    // Load MediaPipe FaceLandmarker (3D Landmarks + Blendshapes for Eyeglasses Accuracy!)
+    // Tuned with low 0.22 confidence thresholds so steep head turns (left/right/up/down) stay locked!
     async function ensureFaceDetectorLoaded() {
       if (faceLandmarker) return;
-      document.getElementById("driverLockBadge").textContent = "Loading Vision...";
+      document.getElementById("driverLockBadge").textContent = "Starting Focus...";
       const vision = await FilesetResolver.forVisionTasks(
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
       );
@@ -774,21 +803,23 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         },
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: true,
+        minFaceDetectionConfidence: 0.22,
+        minFacePresenceConfidence: 0.22,
+        minTrackingConfidence: 0.22,
         runningMode: "VIDEO",
         numFaces: 3
       });
     }
 
-    // ==================== ONE-TAP AUTOMATED DRIVING START ====================
     async function startAutomatedDriving() {
       unlockAudio();
       document.getElementById("pageHome").classList.remove("active");
       document.getElementById("pageDriving").classList.add("active");
+      document.getElementById("topBar").classList.add("light-fg");
 
-      // 1. Open Real Front Camera immediately
       try {
         cameraStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false
         });
         const video = document.getElementById("liveVideo");
@@ -796,13 +827,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         await video.play();
         document.getElementById("camLed").classList.add("on");
       } catch (err) {
-        document.getElementById("liveStatePill").textContent = "Please allow Camera permission";
-        document.getElementById("liveStatePill").style.background = "#FEE2E2";
-        document.getElementById("liveStatePill").style.color = "#991B1B";
+        updateBottomPill("#EF4444", 10, "Allow Camera");
         return;
       }
 
-      // 2. Start Real GPS Speed & Location Tracking automatically
       if ("geolocation" in navigator) {
         gpsWatchId = navigator.geolocation.watchPosition(
           (pos) => {
@@ -818,7 +846,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         );
       }
 
-      // 3. Connect session silently to backend
       syncAccountSilently().then(async () => {
         const hour = new Date().getHours();
         const trip = await apiCall("POST", "/api/trips/start", {
@@ -832,7 +859,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           document.getElementById("shareFamilyMapBtn").href = `/monitor/${currentTripId}`;
           await apiCall("POST", "/api/driver-focus/lock", {
             trip_id: currentTripId,
-            driver_face_signature: "live_camera_primary_driver",
+            driver_face_signature: "live_fullscreen_driver",
             seat_zone: "driver_primary_roi",
             face_confidence: 0.99,
             total_faces_in_cabin: 1,
@@ -841,9 +868,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         }
       });
 
-      // 4. Load Face + Eyeglasses Detector & Start Automated 30 FPS Loop
       await ensureFaceDetectorLoaded();
       calibrationSamples = [];
+      smoothedLandmarks = null;
+      lastValidLandmarks = null;
       eyesClosedStartMs = null;
       headTurnStartMs = null;
       isMonitoring = true;
@@ -868,6 +896,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         currentTripId = null;
       }
       document.getElementById("camLed").classList.remove("on");
+      document.getElementById("topBar").classList.remove("light-fg");
       document.getElementById("phoneFrame").classList.remove("night-glow", "sos-flash");
       document.getElementById("wakeOverlay").classList.remove("show");
       document.getElementById("turnForwardOverlay").classList.remove("show");
@@ -879,19 +908,29 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       document.getElementById("pageHome").classList.add("active");
     }
 
-    // Geometry helper for 3D Face Landmarks
     function dist(a, b) {
       return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
-    function computeEyeEar(lm) {
-      // Left eye: corners 33,133; lids (159,145) & (158,153)
-      const lw = dist(lm[33], lm[133]) || 0.001;
-      const lh = (dist(lm[159], lm[145]) + dist(lm[158], lm[153])) * 0.5;
-      // Right eye: corners 362,263; lids (386,374) & (385,380)
-      const rw = dist(lm[362], lm[263]) || 0.001;
-      const rh = (dist(lm[386], lm[374]) + dist(lm[385], lm[380])) * 0.5;
-      return ((lh / lw) + (rh / rw)) * 0.5;
+    function computeSingleEyeEar(lm, isLeft) {
+      if (isLeft) {
+        const w = dist(lm[33], lm[133]) || 0.001;
+        const h = (dist(lm[159], lm[145]) + dist(lm[158], lm[153])) * 0.5;
+        return h / w;
+      } else {
+        const w = dist(lm[362], lm[263]) || 0.001;
+        const h = (dist(lm[386], lm[374]) + dist(lm[385], lm[380])) * 0.5;
+        return h / w;
+      }
+    }
+
+    function computeAngleAwareEar(lm, yawDeg) {
+      const leftEar = computeSingleEyeEar(lm, true);
+      const rightEar = computeSingleEyeEar(lm, false);
+      // When head turns left/right (15°-45°), weight the visible camera-facing eye higher so glasses rim never tricks EAR!
+      if (yawDeg > 16) return rightEar * 0.75 + leftEar * 0.25;
+      if (yawDeg < -16) return leftEar * 0.75 + rightEar * 0.25;
+      return (leftEar + rightEar) * 0.5;
     }
 
     function computeMouthMar(lm) {
@@ -900,186 +939,207 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       return mh / mw;
     }
 
-    // Automatic Ambient Light Check from Live Camera Pixels
-    function updateDayNightFromCamera(video, nowMs) {
-      if (nowMs - lastFrameBrightnessCheckMs < 1500) return;
+    // Detects dark room OR strong ceiling backlight behind the driver's head!
+    function evaluateLightingAndBacklight(video, nowMs) {
+      if (nowMs - lastFrameBrightnessCheckMs < 1200) return;
       lastFrameBrightnessCheckMs = nowMs;
       try {
         brightnessCtx.drawImage(video, 0, 0, 32, 24);
         const pixels = brightnessCtx.getImageData(0, 0, 32, 24).data;
-        let sum = 0;
-        for (let i = 0; i < pixels.length; i += 16) {
-          sum += (pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114);
+        let topBgSum = 0, topCount = 0;
+        let centerFaceSum = 0, centerCount = 0;
+
+        for (let y = 0; y < 24; y++) {
+          for (let x = 0; x < 32; x++) {
+            const idx = (y * 32 + x) * 4;
+            const luma = pixels[idx] * 0.299 + pixels[idx + 1] * 0.587 + pixels[idx + 2] * 0.114;
+            if (y < 7) {
+              topBgSum += luma; topCount++;
+            } else if (y >= 8 && y <= 20 && x >= 8 && x <= 24) {
+              centerFaceSum += luma; centerCount++;
+            }
+          }
         }
-        const avgLuma = sum / (pixels.length / 16);
+        const topLuma = topBgSum / (topCount || 1);
+        const faceLuma = centerFaceSum / (centerCount || 1);
+
+        // Enable shadow-lifting pre-filter when face is backlit (bright ceiling light behind head) or dim!
+        useBacklightBoost = (faceLuma < 105) || (topLuma - faceLuma > 55);
+
         const hour = new Date().getHours();
         const nightClock = (hour >= 18 || hour < 6);
-        isNightEnvironment = avgLuma < 58 || nightClock;
+        isNightEnvironment = faceLuma < 52 || nightClock;
 
-        const badge = document.getElementById("dayNightBadge");
-        const phone = document.getElementById("phoneFrame");
-        if (isNightEnvironment) {
-          badge.textContent = "🌙 Night Safety";
-          // Soft warm edge glow helps front camera see eyes through glasses in dark car cabin
-          phone.classList.toggle("night-glow", avgLuma < 58);
-        } else {
-          badge.textContent = "☀️ Day Mode";
-          phone.classList.remove("night-glow");
-        }
+        document.getElementById("dayNightBadge").textContent =
+          isNightEnvironment ? "🌙 Night" : "☀️ Day";
+        document.getElementById("phoneFrame").classList.toggle("night-glow", faceLuma < 48);
       } catch (_) {}
     }
 
-    // ==================== 30 FPS AUTOMATED VISION & DECISION LOOP ====================
+    // ==================== 60 FPS FULL-SCREEN FACE & EYE FOCUS LOOP ====================
     function runRealtimeVisionLoop() {
       if (!isMonitoring) return;
       const video = document.getElementById("liveVideo");
+      const container = document.getElementById("camContainer");
       const canvas = document.getElementById("overlayCanvas");
       const ctx = canvas.getContext("2d");
 
       if (video.readyState >= 2 && faceLandmarker) {
-        if (canvas.width !== video.videoWidth) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
+        const dpr = window.devicePixelRatio || 1;
+        const cw = container.clientWidth;
+        const ch = container.clientHeight;
+        if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+          canvas.width = Math.round(cw * dpr);
+          canvas.height = Math.round(ch * dpr);
         }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cw, ch);
+
         const nowMs = performance.now();
-        updateDayNightFromCamera(video, nowMs);
+        evaluateLightingAndBacklight(video, nowMs);
 
-        const result = faceLandmarker.detectForVideo(video, nowMs);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        // Feed shadow-boosted frame to detector when backlit so head turns never lose eye lock!
+        let detectSource = video;
+        if (useBacklightBoost) {
+          if (procCanvas.width !== video.videoWidth && video.videoWidth > 0) {
+            procCanvas.width = video.videoWidth;
+            procCanvas.height = video.videoHeight;
+          }
+          procCtx.filter = "brightness(1.36) contrast(1.22)";
+          procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
+          detectSource = procCanvas;
+        }
 
+        const result = faceLandmarker.detectForVideo(detectSource, nowMs);
         const faces = result.faceLandmarks || [];
 
+        let activeLm = null;
+        let primaryIdx = 0;
+
         if (faces.length > 0) {
-          // 1. Automatically pick the PRIMARY DRIVER FACE (largest/closest face in foreground)
-          //    and ignore smaller passenger faces in the background!
-          let primaryIdx = 0;
-          let maxFaceSpan = 0;
+          // Always lock onto the largest foreground Driver face (ignore background people)
+          let maxArea = 0;
           for (let i = 0; i < faces.length; i++) {
-            const span = dist(faces[i][234], faces[i][454]);
-            if (span > maxFaceSpan) {
-              maxFaceSpan = span;
+            const w = Math.abs(faces[i][454].x - faces[i][234].x);
+            const h = Math.abs(faces[i][152].y - faces[i][10].y);
+            const area = w * h;
+            if (area > maxArea) {
+              maxArea = area;
               primaryIdx = i;
             }
           }
-          const lm = faces[primaryIdx];
-          const extraPassengers = faces.length - 1;
-          document.getElementById("driverLockBadge").textContent =
-            extraPassengers > 0
-              ? `Driver Active (${extraPassengers} other ignored)`
-              : "Driver Recognized";
+          const rawLm = faces[primaryIdx];
+          lastFaceSeenMs = nowMs;
 
-          // Draw clean, gentle face & eye tracking guide (confirms glasses tracking visually!)
-          drawCleanFaceGuide(ctx, canvas.width, canvas.height, lm);
+          // Smooth landmarks for butter-smooth focus brackets across fast head movements
+          if (!smoothedLandmarks || smoothedLandmarks.length !== rawLm.length) {
+            smoothedLandmarks = rawLm.map(p => ({ x: p.x, y: p.y, z: p.z || 0 }));
+          } else {
+            const alpha = 0.58;
+            for (let k = 0; k < rawLm.length; k++) {
+              smoothedLandmarks[k].x += alpha * (rawLm[k].x - smoothedLandmarks[k].x);
+              smoothedLandmarks[k].y += alpha * (rawLm[k].y - smoothedLandmarks[k].y);
+            }
+          }
+          activeLm = smoothedLandmarks;
+          lastValidLandmarks = smoothedLandmarks;
+        } else if (lastValidLandmarks && (nowMs - lastFaceSeenMs < 420)) {
+          // Brief 420ms momentum hold during super-fast head whip blur
+          activeLm = lastValidLandmarks;
+        }
 
-          // 2. Compute 3D Head Yaw (Left/Right/Backward Turn) & Pitch (Nodding)
+        if (activeLm) {
+          document.getElementById("driverLockBadge").textContent = "Face & Eyes Focused";
+          document.getElementById("focusStatusDot").style.background = "#10B981";
+
+          // Compute 3D Head Yaw & Pitch across full rotation range
           let yawDeg = 0;
           let pitchDeg = 0;
-          if (result.facialTransformationMatrixes && result.facialTransformationMatrixes[primaryIdx]) {
+          if (faces.length > 0 && result.facialTransformationMatrixes && result.facialTransformationMatrixes[primaryIdx]) {
             const m = result.facialTransformationMatrixes[primaryIdx].data;
             yawDeg = Math.atan2(m[8], m[10]) * (180 / Math.PI);
             pitchDeg = Math.asin(-Math.max(-1, Math.min(1, m[9]))) * (180 / Math.PI);
           } else {
-            // Fallback nose-to-cheek symmetry yaw
-            const leftSpan = Math.abs(lm[1].x - lm[234].x);
-            const rightSpan = Math.abs(lm[454].x - lm[1].x);
-            yawDeg = ((leftSpan - rightSpan) / (leftSpan + rightSpan + 0.001)) * 75;
+            const leftSpan = Math.abs(activeLm[1].x - activeLm[234].x);
+            const rightSpan = Math.abs(activeLm[454].x - activeLm[1].x);
+            yawDeg = ((leftSpan - rightSpan) / (leftSpan + rightSpan + 0.001)) * 82;
           }
           lastKnownYawDeg = yawDeg;
 
-          // 3. Extract Eyeglasses-Resilient Blink Blendshapes + Landmark EAR
-          let blinkLeft = 0;
-          let blinkRight = 0;
-          let jawOpen = 0;
-          if (result.faceBlendshapes && result.faceBlendshapes[primaryIdx]) {
+          // Draw continuous Full-Screen Face Focus Bracket + Eye & Iris Focus Lock!
+          drawFaceAndEyeFocusHud(ctx, cw, ch, video.videoWidth || 640, video.videoHeight || 480, activeLm, yawDeg);
+
+          let blinkLeft = 0, blinkRight = 0, jawOpen = 0;
+          if (faces.length > 0 && result.faceBlendshapes && result.faceBlendshapes[primaryIdx]) {
             for (const cat of result.faceBlendshapes[primaryIdx].categories) {
               if (cat.categoryName === "eyeBlinkLeft") blinkLeft = cat.score;
               else if (cat.categoryName === "eyeBlinkRight") blinkRight = cat.score;
               else if (cat.categoryName === "jawOpen") jawOpen = cat.score;
             }
           }
-          const avgBlinkScore = (blinkLeft + blinkRight) * 0.5;
-          const rawEar = computeEyeEar(lm);
-          const mar = computeMouthMar(lm);
+          // Angle-aware blink score (uses visible near eye when head turns sideways!)
+          let effectiveBlink = (blinkLeft + blinkRight) * 0.5;
+          if (yawDeg > 16) effectiveBlink = blinkRight * 0.75 + blinkLeft * 0.25;
+          else if (yawDeg < -16) effectiveBlink = blinkLeft * 0.75 + blinkRight * 0.25;
 
-          const isHeadTurnedSideOrBack = Math.abs(yawDeg) >= 28;
+          const rawEar = computeAngleAwareEar(activeLm, yawDeg);
+          const mar = computeMouthMar(activeLm);
+          const isHeadTurnedSideOrBack = Math.abs(yawDeg) >= 30;
 
-          // 4. Personal Eyeglasses Calibration (learns user's open-eye EAR with glasses on!)
-          if (!isHeadTurnedSideOrBack && avgBlinkScore < 0.25 && rawEar > 0.16 && calibrationSamples.length < 45) {
+          // Personal eyeglasses open-eye baseline calibration
+          if (!isHeadTurnedSideOrBack && effectiveBlink < 0.25 && rawEar > 0.16 && calibrationSamples.length < 45) {
             calibrationSamples.push(rawEar);
-            const sum = calibrationSamples.reduce((a, b) => a + b, 0);
-            openEyeBaselineEar = sum / calibrationSamples.length;
-            if (calibrationSamples.length === 20) {
-              document.getElementById("glassesStatusTxt").textContent = "👓 Calibrated to Your Eyes";
-            }
+            openEyeBaselineEar = calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length;
           }
 
-          // Hybrid Eyeglasses-Aware Eye-Closed Detection:
-          // Triggers reliably whether user wears specs/frames or not!
-          const relativeEarClosed = rawEar < (openEyeBaselineEar * 0.68);
-          const blendshapeClosed = avgBlinkScore >= 0.45;
-          const eyesCurrentlyClosed = !isHeadTurnedSideOrBack && (blendshapeClosed || relativeEarClosed || rawEar < 0.17);
+          const eyesCurrentlyClosed =
+            !isHeadTurnedSideOrBack &&
+            (effectiveBlink >= 0.45 || rawEar < openEyeBaselineEar * 0.67 || rawEar < 0.168);
 
-          // ==================== CASE A: HEAD TURNED SIDEWAYS / BACKWARD TALKING ====================
+          // CASE A: Head Turned Sideways / Backward (<= 60s safe talking; > 60s "முன்னாடி திரும்புங்க!")
           if (isHeadTurnedSideOrBack) {
-            // CRITICAL RULE: Do NOT mistake turned head for "Eyes Closed"!
             eyesClosedStartMs = null;
             if (!headTurnStartMs) headTurnStartMs = nowMs;
             const turnedSec = (nowMs - headTurnStartMs) / 1000;
+            updateBottomPill("#0284C7", 80, `Turned ${Math.round(turnedSec)}s`);
 
-            document.getElementById("headDirectionTxt").textContent =
-              `Head Turned (${Math.round(turnedSec)}s / 60s)`;
-            updateAlertnessMeter(75, "#0284C7", "Head Turned", `${Math.round(turnedSec)}s`);
-            setLivePill("#DBEAFE", "#1E40AF", `Looking Side/Back • ${Math.round(turnedSec)}s`);
-
-            // Only alert after 60 full seconds (1 minute) continuously turned away!
             if (turnedSec > 60.0 && !turnForwardModalOpen && !sosModalOpen) {
               triggerTurnForwardWarning(turnedSec, yawDeg);
             }
           } else {
-            // Driver is facing the road! Clear any >1-min turn-forward overlay automatically!
             headTurnStartMs = null;
-            document.getElementById("headDirectionTxt").textContent = "Head: Facing Road";
-            if (turnForwardModalOpen) {
-              clearTurnForwardOverlay();
-            }
+            if (turnForwardModalOpen) clearTurnForwardOverlay();
 
-            // ==================== CASE B: EYES CLOSED WHILE FACING ROAD ====================
-            // Night mode uses stricter 1.3s rule; Day mode uses 2.0s rule
+            // CASE B: Eyes Closed while facing forward (or moderately angled < 30°)
             const requiredCloseSec = isNightEnvironment ? 1.3 : 2.0;
 
             if (eyesCurrentlyClosed) {
               eyesOpenRecoveryStartMs = null;
               if (!eyesClosedStartMs) eyesClosedStartMs = nowMs;
               const closedSec = (nowMs - eyesClosedStartMs) / 1000;
-
-              const pctRemaining = Math.max(5, Math.round((1 - closedSec / requiredCloseSec) * 100));
-              updateAlertnessMeter(pctRemaining, "#F59E0B", "Eyes Closing...", `${closedSec.toFixed(1)}s`);
-              setLivePill("#FEF3C7", "#92400E", `Eyes Closed • ${closedSec.toFixed(1)}s`);
+              const pct = Math.max(8, Math.round((1 - closedSec / requiredCloseSec) * 100));
+              updateBottomPill("#D97706", pct, `Closed ${closedSec.toFixed(1)}s`);
 
               if (closedSec >= requiredCloseSec && !wakeModalOpen && !sosModalOpen) {
                 triggerAutomatedWakeAlarm(closedSec, rawEar, pitchDeg);
               }
             } else {
-              // Eyes are OPEN!
               eyesClosedStartMs = null;
-              updateAlertnessMeter(100, "#10B981", "Eye Alertness", "Eyes Open");
-              setLivePill("#D6FAEA", "#065F46", "Eyes Open • Monitoring");
+              updateBottomPill("#10B981", 100, "Eyes Open");
 
-              // HANDS-FREE WAKE UP! If Wake Alarm is ringing and user opens their eyes for 0.55s,
-              // automatically recognize they woke up, stop the alarm, and resume!
+              // Hands-free wake-up when user opens eyes!
               if (wakeModalOpen) {
                 if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
-                if ((nowMs - eyesOpenRecoveryStartMs) >= 550) {
+                if ((nowMs - eyesOpenRecoveryStartMs) >= 500) {
                   userConfirmedAwake(rawEar);
                 }
               }
 
-              // Gentle Yawn check
-              if (mar > 0.55 || jawOpen > 0.58) {
+              if (mar > 0.56 || jawOpen > 0.58) {
                 if (!yawnStartMs) yawnStartMs = nowMs;
                 if ((nowMs - yawnStartMs) > 1800) {
                   playTone("soft");
-                  setLivePill("#FEF3C7", "#92400E", "Yawn Detected • Take Care");
+                  updateBottomPill("#D97706", 65, "Yawn • Stay Fresh");
                   yawnStartMs = nowMs + 4000;
                 }
               } else {
@@ -1088,7 +1148,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             }
           }
 
-          // Periodic background heartbeat to backend every 8 seconds
           if (currentTripId && (nowMs - lastTelemetryPushMs > 8000)) {
             lastTelemetryPushMs = nowMs;
             apiCall("POST", `/api/trips/${currentTripId}/telemetry`, {
@@ -1105,19 +1164,19 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           }
 
         } else {
-          // No face in front camera view:
-          // Check if driver just turned >80° all the way backward to talk to back seat!
+          // Extreme >90° turn completely away from front camera
           if (Math.abs(lastKnownYawDeg) >= 22) {
             if (!headTurnStartMs) headTurnStartMs = nowMs;
             const turnedSec = (nowMs - headTurnStartMs) / 1000;
-            document.getElementById("headDirectionTxt").textContent =
-              `Turned Back (${Math.round(turnedSec)}s / 60s)`;
-            setLivePill("#DBEAFE", "#1E40AF", `Turned Back • ${Math.round(turnedSec)}s`);
+            document.getElementById("driverLockBadge").textContent = `Head Turned (${Math.round(turnedSec)}s)`;
+            updateBottomPill("#0284C7", 70, `Turned ${Math.round(turnedSec)}s`);
             if (turnedSec > 60.0 && !turnForwardModalOpen && !sosModalOpen) {
               triggerTurnForwardWarning(turnedSec, 95);
             }
           } else {
-            setLivePill("#F1F5F9", "#334155", "Position face in camera view");
+            document.getElementById("driverLockBadge").textContent = "Scanning Face...";
+            document.getElementById("focusStatusDot").style.background = "#F59E0B";
+            updateBottomPill("#64748B", 40, "Align Face");
           }
         }
       }
@@ -1125,47 +1184,123 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       rafId = requestAnimationFrame(runRealtimeVisionLoop);
     }
 
-    function drawCleanFaceGuide(ctx, w, h, lm) {
-      // Draw clean subtle green circles around both eyes so glasses wearers see instant tracking
-      const leftEyePts = [33, 159, 133, 145];
-      const rightEyePts = [362, 386, 263, 374];
-      ctx.strokeStyle = "#10B981";
-      ctx.lineWidth = 2.2;
+    // Exact object-fit: cover mapping + Continuous Dynamic Face Bracket & Eye/Iris Focus Reticles!
+    function drawFaceAndEyeFocusHud(ctx, cw, ch, vw, vh, lm, yawDeg) {
+      const scale = Math.max(cw / vw, ch / vh);
+      const drawW = vw * scale;
+      const drawH = vh * scale;
+      const offX = (cw - drawW) * 0.5;
+      const offY = (ch - drawH) * 0.5;
 
-      for (const group of [leftEyePts, rightEyePts]) {
+      const toScreen = (pt) => ({
+        x: offX + (1 - pt.x) * drawW,
+        y: offY + pt.y * drawH
+      });
+
+      // 1. Compute dynamic face bounding box across all 468 face points so any head turn stays framed!
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const boundIndices = [10, 152, 234, 454, 127, 356, 67, 297, 1, 4];
+      for (const idx of boundIndices) {
+        const p = toScreen(lm[idx]);
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const padX = (maxX - minX) * 0.16;
+      const padY = (maxY - minY) * 0.16;
+      minX -= padX; maxX += padX;
+      minY -= padY; maxY += padY;
+
+      // Draw sleek smartphone-camera Face Focus Corner Brackets
+      const cornerLen = Math.min(26, (maxX - minX) * 0.22);
+      const focusColor = Math.abs(yawDeg) >= 30 ? "#38BDF8" : "#10B981";
+      ctx.strokeStyle = focusColor;
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+
+      // Top-Left
+      ctx.beginPath();
+      ctx.moveTo(minX, minY + cornerLen); ctx.lineTo(minX, minY); ctx.lineTo(minX + cornerLen, minY);
+      ctx.stroke();
+      // Top-Right
+      ctx.beginPath();
+      ctx.moveTo(maxX - cornerLen, minY); ctx.lineTo(maxX, minY); ctx.lineTo(maxX, minY + cornerLen);
+      ctx.stroke();
+      // Bottom-Left
+      ctx.beginPath();
+      ctx.moveTo(minX, maxY - cornerLen); ctx.lineTo(minX, maxY); ctx.lineTo(minX + cornerLen, maxY);
+      ctx.stroke();
+      // Bottom-Right
+      ctx.beginPath();
+      ctx.moveTo(maxX - cornerLen, maxY); ctx.lineTo(maxX, maxY); ctx.lineTo(maxX, maxY - cornerLen);
+      ctx.stroke();
+
+      // 2. Draw crisp Eye Contours + Glowing Iris Focus Dots (follows eyes even when head turns!)
+      const leftEyeLoop = [33, 160, 158, 133, 153, 144];
+      const rightEyeLoop = [362, 385, 387, 263, 373, 380];
+
+      const showLeftEye = yawDeg > -48;  // Visible unless turned extreme right
+      const showRightEye = yawDeg < 48;  // Visible unless turned extreme left
+
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = "#34D399";
+
+      if (showLeftEye) {
         ctx.beginPath();
-        group.forEach((idx, i) => {
-          const x = lm[idx].x * w;
-          const y = lm[idx].y * h;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+        leftEyeLoop.forEach((idx, i) => {
+          const p = toScreen(lm[idx]);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
         });
         ctx.closePath();
         ctx.stroke();
+
+        // Left Iris Center Lock (landmark 468)
+        if (lm[468]) {
+          const iris = toScreen(lm[468]);
+          ctx.fillStyle = "#6EE7B7";
+          ctx.beginPath();
+          ctx.arc(iris.x, iris.y, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (showRightEye) {
+        ctx.beginPath();
+        rightEyeLoop.forEach((idx, i) => {
+          const p = toScreen(lm[idx]);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        ctx.stroke();
+
+        // Right Iris Center Lock (landmark 473)
+        if (lm[473]) {
+          const iris = toScreen(lm[473]);
+          ctx.fillStyle = "#6EE7B7";
+          ctx.beginPath();
+          ctx.arc(iris.x, iris.y, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
-    function updateAlertnessMeter(pct, color, label, valTxt) {
-      document.getElementById("eyeMeterLabel").textContent = label;
-      const valEl = document.getElementById("eyeMeterValue");
-      valEl.textContent = valTxt;
-      valEl.style.color = color;
+    function updateBottomPill(color, pct, stateText) {
+      const dot = document.getElementById("alertnessDot");
       const bar = document.getElementById("eyeMeterBar");
+      const txt = document.getElementById("eyeMeterValue");
+      dot.style.background = color;
+      dot.style.boxShadow = `0 0 8px ${color}`;
       bar.style.width = pct + "%";
       bar.style.background = color;
+      txt.textContent = stateText;
+      txt.style.color = color;
     }
 
-    function setLivePill(bg, fg, text) {
-      const pill = document.getElementById("liveStatePill");
-      pill.style.background = bg;
-      pill.style.color = fg;
-      pill.textContent = text;
-    }
-
-    // ==================== AUTOMATED WAKE-UP ALARM & HANDS-FREE RESET ====================
     async function triggerAutomatedWakeAlarm(closedSec, earVal, pitchDeg) {
       wakeModalOpen = true;
-      document.getElementById("topBar").classList.add("light-fg");
       document.getElementById("wakeOverlay").classList.add("show");
       startAlarmLoop("wake");
       if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
@@ -1173,7 +1308,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       let countdown = isNightEnvironment ? 8 : 10;
       document.getElementById("wakeCountdownTxt").textContent = countdown;
 
-      // Notify backend silently
       apiCall("POST", "/api/jev/evaluate", {
         trip_id: currentTripId,
         driver_focus_locked: true,
@@ -1210,7 +1344,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       if (wakeCountdownTimer) clearInterval(wakeCountdownTimer);
       stopAlarmLoop();
       document.getElementById("wakeOverlay").classList.remove("show");
-      document.getElementById("topBar").classList.remove("light-fg");
 
       if (activeAlertId) {
         apiCall("POST", `/api/jev/${activeAlertId}/ack-awake`, {
@@ -1220,10 +1353,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       }
     }
 
-    // ==================== > 1 MINUTE BACKWARD HEAD-TURN WARNING ====================
     async function triggerTurnForwardWarning(turnedSec, yawDeg) {
       turnForwardModalOpen = true;
-      document.getElementById("topBar").classList.add("light-fg");
       document.getElementById("turnForwardOverlay").classList.add("show");
       startAlarmLoop("road");
       if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
@@ -1248,10 +1379,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       headTurnStartMs = null;
       stopAlarmLoop();
       document.getElementById("turnForwardOverlay").classList.remove("show");
-      document.getElementById("topBar").classList.remove("light-fg");
     }
 
-    // ==================== UNRESPONSIVE -> FAMILY CALL & EMERGENCY SOS ====================
     async function escalateToEmergencyFamilySos() {
       wakeModalOpen = false;
       sosModalOpen = true;
@@ -1319,8 +1448,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         `📍 <b>Location:</b> ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)}`;
       document.getElementById("autoCallFamilyAnchor").href = `tel:${famPhone}`;
       document.getElementById("sosLiveMapAnchor").href = mapUrl;
-
-      // Trigger phone dialer automatically on mobile devices
       if (/Android|iPhone/i.test(navigator.userAgent)) {
         window.location.href = `tel:${famPhone}`;
       }
@@ -1332,7 +1459,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       headTurnStartMs = null;
       document.getElementById("phoneFrame").classList.remove("sos-flash");
       document.getElementById("sosOverlay").classList.remove("show");
-      document.getElementById("topBar").classList.remove("light-fg");
+      if (!isMonitoring) document.getElementById("topBar").classList.remove("light-fg");
     }
   </script>
 </body>

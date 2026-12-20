@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
+import '../services/vision_bridge.dart';
 import '../theme/app_theme.dart';
 
 /// Official DriveGuard Logo Badge
@@ -229,6 +230,9 @@ class DriverFaceMonitorCard extends StatefulWidget {
   final double scanProgress;
   final double height;
   final bool showStatusPill;
+  final bool useLiveCamera;
+  final bool? isNightMode;
+  final String? customPillText;
 
   const DriverFaceMonitorCard({
     super.key,
@@ -237,6 +241,9 @@ class DriverFaceMonitorCard extends StatefulWidget {
     this.scanProgress = 0.0,
     this.height = 248,
     this.showStatusPill = true,
+    this.useLiveCamera = false,
+    this.isNightMode,
+    this.customPillText,
   });
 
   @override
@@ -291,20 +298,28 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
     if (widget.isScanning) {
       return 'Scanning Face ${(widget.scanProgress * 100).round()}%';
     }
+    if (widget.customPillText != null && widget.customPillText!.isNotEmpty) {
+      return widget.customPillText!;
+    }
     switch (widget.status) {
       case MonitoringStatus.normal:
-        return 'Eyes Open';
+        return 'Eyes Open • Monitoring';
       case MonitoringStatus.drowsy:
-        return 'Eyes Closed • Drowsy!';
+        return 'Eyes Closed • Wake Alert!';
       case MonitoringStatus.distracted:
-        return 'Looking Away!';
+        return 'Look Forward at Road!';
       case MonitoringStatus.accident:
-        return 'Impact Detected!';
+        return 'Emergency SOS Active!';
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final liveCamWidget =
+        widget.useLiveCamera ? VisionBridge.buildLiveCameraPreview() : null;
+    final autoNight = widget.isNightMode ??
+        (DateTime.now().hour >= 19 || DateTime.now().hour < 6);
+
     return SizedBox(
       height: widget.height + (widget.showStatusPill ? 18 : 0),
       child: Stack(
@@ -337,11 +352,12 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
                     fit: BoxFit.cover,
                     alignment: const Alignment(0, -0.2),
                   ),
+                  if (liveCamWidget != null) liveCamWidget,
                   if (widget.status == MonitoringStatus.accident)
                     Container(
                       color: AppColors.dangerRed.withValues(alpha: 0.28),
                     ),
-                  // Subtle top vignette so the SIMULATED AI CAM pill stays legible
+                  // Subtle top vignette so status badges stay legible
                   Positioned(
                     top: 0,
                     left: 0,
@@ -353,7 +369,7 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            Colors.black.withValues(alpha: 0.26),
+                            Colors.black.withValues(alpha: 0.28),
                             Colors.transparent,
                           ],
                         ),
@@ -376,14 +392,14 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
               ),
             ),
           ),
-          // Top Simulated Camera LIVE chip
+          // Top Left Live Camera Recognition Badge
           Positioned(
             top: 12,
             left: 14,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.38),
+                color: Colors.black.withValues(alpha: 0.44),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
@@ -398,9 +414,9 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
-                    'SIMULATED AI CAM',
-                    style: TextStyle(
+                  Text(
+                    widget.useLiveCamera ? 'LIVE EYE SHIELD' : 'EYE FOCUS SHIELD',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -411,6 +427,40 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
               ),
             ),
           ),
+          // Top Right Automatic Day / Night Mode Prediction Badge
+          if (widget.useLiveCamera)
+            Positioned(
+              top: 12,
+              right: 14,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.44),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      autoNight ? Icons.nights_stay_rounded : Icons.wb_sunny_rounded,
+                      size: 12,
+                      color: autoNight
+                          ? const Color(0xFF93C5FD)
+                          : const Color(0xFFFBBF24),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      autoNight ? 'Night Mode' : 'Day Mode',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (widget.showStatusPill)
             Positioned(
               bottom: 0,
@@ -625,60 +675,30 @@ class SpeedometerArcGauge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isOverLimit = speedKmh > speedLimit;
-    final startColor = isOverLimit
-        ? const Color(0xFFF97316)
-        : (speedKmh <= 60 ? const Color(0xFF10B981) : const Color(0xFF2584F4));
-    final endColor = isOverLimit
-        ? AppColors.dangerRed
-        : (speedKmh <= 60 ? const Color(0xFF06B6D4) : const Color(0xFF2CE0A3));
-
     return SizedBox(
-      width: 250,
-      height: 196,
+      width: 240,
+      height: 185,
       child: Stack(
         alignment: Alignment.center,
         children: [
           CustomPaint(
-            size: const Size(240, 190),
+            size: const Size(230, 180),
             painter: _ArcGaugePainter(
               progress: (speedKmh / 120).clamp(0.0, 1.0),
-              startColor: startColor,
-              endColor: endColor,
-              showTicks: true,
+              startColor: const Color(0xFF2584F4),
+              endColor: isOverLimit ? AppColors.dangerRed : const Color(0xFF2CE0A3),
             ),
           ),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: (isOverLimit ? AppColors.dangerRed : AppColors.primaryBlue)
-                      .withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  isOverLimit
-                      ? 'OVERSPEED!'
-                      : (speedKmh == 0
-                          ? 'PARKED'
-                          : (speedKmh > 65 ? 'D • SPORT' : 'D • ECO')),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                    color: isOverLimit ? AppColors.dangerRed : AppColors.primaryBlue,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 22),
               Text(
                 '$speedKmh',
                 style: TextStyle(
                   fontSize: 54,
                   height: 1.0,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   color: isOverLimit ? AppColors.dangerRed : AppColors.navyDark,
                   letterSpacing: -1.5,
                 ),
@@ -687,16 +707,16 @@ class SpeedometerArcGauge extends StatelessWidget {
               const Text(
                 'km/h',
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: 15,
                   fontWeight: FontWeight.w600,
                   color: AppColors.navyMuted,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.94),
+                  color: Colors.white.withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: AppColors.softCardShadow,
                 ),
@@ -817,39 +837,22 @@ class _ArcGaugePainter extends CustomPainter {
   final Color startColor;
   final Color endColor;
   final double strokeWidth;
-  final bool showTicks;
 
   _ArcGaugePainter({
     required this.progress,
     required this.startColor,
     required this.endColor,
     this.strokeWidth = 14,
-    this.showTicks = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 0.60);
+    final center = Offset(size.width / 2, size.height * 0.62);
     final radius = (size.width / 2) - strokeWidth;
-    const startAngle = math.pi * 0.80;
-    const sweepTotal = math.pi * 1.40;
+    const startAngle = math.pi * 0.82;
+    const sweepTotal = math.pi * 1.36;
 
     final rect = Rect.fromCircle(center: center, radius: radius);
-
-    // Subtle outer halo ring matching Tesla HUD reference
-    if (showTicks) {
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius + 10),
-        startAngle,
-        sweepTotal,
-        false,
-        Paint()
-          ..color = AppColors.primaryBlue.withValues(alpha: 0.14)
-          ..strokeWidth = 2.0
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round,
-      );
-    }
 
     // Track background
     canvas.drawArc(
@@ -858,35 +861,13 @@ class _ArcGaugePainter extends CustomPainter {
       sweepTotal,
       false,
       Paint()
-        ..color = AppColors.primaryBlue.withValues(alpha: 0.13)
+        ..color = AppColors.primaryBlue.withValues(alpha: 0.12)
         ..strokeWidth = strokeWidth
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round,
     );
 
-    // Clean INNER radial tick marks inside the arc (exact Reference Image 1 style!)
-    if (showTicks) {
-      const tickCount = 32;
-      for (int i = 0; i <= tickCount; i++) {
-        final t = i / tickCount;
-        final angle = startAngle + sweepTotal * t;
-        final isMajor = i % 4 == 0;
-        final outerR = radius - strokeWidth * 0.72;
-        final innerR = outerR - (isMajor ? 10.0 : 5.5);
-        final p1 = Offset(center.dx + math.cos(angle) * innerR, center.dy + math.sin(angle) * innerR);
-        final p2 = Offset(center.dx + math.cos(angle) * outerR, center.dy + math.sin(angle) * outerR);
-        canvas.drawLine(
-          p1,
-          p2,
-          Paint()
-            ..color = AppColors.navyMuted.withValues(alpha: isMajor ? 0.45 : 0.22)
-            ..strokeWidth = isMajor ? 1.9 : 1.1
-            ..strokeCap = StrokeCap.round,
-        );
-      }
-    }
-
-    // Active progress gradient arc + glowing white pointer dot
+    // Active progress gradient arc
     if (progress > 0) {
       canvas.drawArc(
         rect,
@@ -901,32 +882,12 @@ class _ArcGaugePainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round,
       );
-
-      if (showTicks) {
-        final tipAngle = startAngle + sweepTotal * progress;
-        final tip = Offset(
-          center.dx + math.cos(tipAngle) * radius,
-          center.dy + math.sin(tipAngle) * radius,
-        );
-        canvas.drawCircle(
-          tip,
-          strokeWidth * 0.56,
-          Paint()..color = endColor.withValues(alpha: 0.32),
-        );
-        canvas.drawCircle(
-          tip,
-          strokeWidth * 0.36,
-          Paint()..color = Colors.white,
-        );
-      }
     }
   }
 
   @override
   bool shouldRepaint(covariant _ArcGaugePainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.endColor != endColor ||
-      oldDelegate.showTicks != showTicks;
+      oldDelegate.progress != progress || oldDelegate.endColor != endColor;
 }
 
 /// Car Hero Banner using generated 3D illustration asset with clean fallback

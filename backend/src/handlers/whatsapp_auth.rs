@@ -1,11 +1,11 @@
 use crate::auth::{create_jwt, hash_password};
 use crate::handlers::user::build_offline_bundle;
 use crate::models::{
-    EmergencyContact, User, WhatsAppSendOtpRequest, WhatsAppVerifyOtpRequest,
-    WhatsAppVerifyOtpResponse,
+    EmailSendOtpRequest, EmailVerifyOtpRequest, EmergencyContact, User, WhatsAppSendOtpRequest,
+    WhatsAppVerifyOtpRequest, WhatsAppVerifyOtpResponse,
 };
 use crate::AppState;
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{extract::State, http::StatusCode, response::Html, Json};
 use rand_core::{OsRng, RngCore};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -353,5 +353,334 @@ fn internal_db_err(e: sqlx::Error) -> (StatusCode, Json<Value>) {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(json!({ "error": format!("Database error: {}", e) })),
+    )
+}
+
+/// POST /api/auth/email/send-otp
+pub async fn send_email_otp(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<EmailSendOtpRequest>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let email = req.email.trim().to_lowercase();
+    if !email.contains('@') || !email.contains('.') || email.len() < 5 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Enter a valid email address" })),
+        ));
+    }
+
+    let otp_code = generate_6_digit_otp();
+    sqlx::query(
+        r#"
+        INSERT INTO whatsapp_otp_codes (id, phone_number, otp_code, expires_at, verified, delivery_channel)
+        VALUES ($1, $2, $3, NOW() + INTERVAL '5 minutes', FALSE, 'email_ses')
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(&email)
+    .bind(&otp_code)
+    .execute(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            )
+        })?;
+
+    let gw_url = format!(
+        "{}/send-email-otp",
+        state.config.whatsapp_gateway_url.trim_end_matches('/')
+    );
+    let gw_resp = client
+        .post(&gw_url)
+        .json(&json!({
+            "to_email": email,
+            "otp_code": otp_code
+        }))
+        .send()
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "sent": false, "error": format!("Email OTP service unreachable: {}", e) })),
+            )
+        })?;
+
+    let status = gw_resp.status();
+    let body: Value = gw_resp.json().await.unwrap_or_else(|_| json!({}));
+    if !status.is_success() {
+        let err_msg = body
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unable to deliver Email OTP via SES SMTP");
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({
+                "sent": false,
+                "error": err_msg
+            })),
+        ));
+    }
+
+    Ok(Json(json!({
+        "sent": true,
+        "channel": "email",
+        "email": email,
+        "expires_in_sec": 300,
+        "message": format!("6-digit OTP sent to {}", email)
+    })))
+}
+
+/// POST /api/auth/email/verify-otp
+pub async fn verify_email_otp(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<EmailVerifyOtpRequest>,
+) -> Result<Json<WhatsAppVerifyOtpResponse>, (StatusCode, Json<Value>)> {
+    let email = req.email.trim().to_lowercase();
+    let entered_otp = req.otp_code.trim();
+    if !email.contains('@') || entered_otp.len() < 4 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Enter valid email and 6-digit OTP" })),
+        ));
+    }
+
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        r#"
+        SELECT id, otp_code
+        FROM whatsapp_otp_codes
+        WHERE phone_number = $1
+          AND verified = FALSE
+          AND expires_at > NOW()
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+
+    let (otp_id, expected_otp) = row.ok_or_else(|| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Email OTP expired or not requested. Tap Send Email OTP again." })),
+        )
+    })?;
+
+    if expected_otp != entered_otp {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Incorrect Email OTP. Check your inbox/spam and try again." })),
+        ));
+    }
+
+    sqlx::query("UPDATE whatsapp_otp_codes SET verified = TRUE WHERE id = $1")
+        .bind(otp_id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal_db_err)?;
+
+    let existing_user: Option<User> = sqlx::query_as::<_, User>(
+        "SELECT * FROM users WHERE LOWER(email) = $1 ORDER BY created_at ASC LIMIT 1",
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+
+    let (user, is_new_user) = match existing_user {
+        Some(u) => (u, false),
+        None => {
+            let random_secret = format!("email_otp_verified_{}", Uuid::new_v4());
+            let pw_hash = hash_password(&random_secret).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": e })),
+                )
+            })?;
+            let placeholder_mobile = format!("pending_{}", &Uuid::new_v4().simple().to_string()[..12]);
+            let created: User = sqlx::query_as::<_, User>(
+                r#"
+                INSERT INTO users (
+                    id, full_name, mobile_number, password_hash,
+                    vehicle_number, blood_group, preferred_emergency_number,
+                    email, vehicle_type, vehicle_model, avatar_index,
+                    face_registered, profile_completed
+                )
+                VALUES ($1, '', $2, $3, '', '', '112', $4, '', '', 0, FALSE, FALSE)
+                RETURNING *
+                "#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(&placeholder_mobile)
+            .bind(&pw_hash)
+            .bind(&email)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(internal_db_err)?;
+            (created, true)
+        }
+    };
+
+    let contacts: Vec<EmergencyContact> = sqlx::query_as::<_, EmergencyContact>(
+        "SELECT * FROM emergency_contacts WHERE user_id = $1 ORDER BY is_primary DESC, created_at ASC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+
+    let needs_profile_setup = !user.profile_completed
+        || user.full_name.trim().is_empty()
+        || user.mobile_number.starts_with("pending_")
+        || user.vehicle_number.trim().is_empty()
+        || contacts.is_empty();
+
+    let token = create_jwt(user.id, &state.config.jwt_secret).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e })),
+        )
+    })?;
+
+    let offline_ready_profile = build_offline_bundle(&user, &contacts);
+
+    Ok(Json(WhatsAppVerifyOtpResponse {
+        token,
+        user,
+        emergency_contacts: contacts,
+        offline_ready_profile,
+        is_new_user,
+        needs_profile_setup,
+    }))
+}
+
+/// POST /api/auth/whatsapp/pair-sender
+/// Generates a fresh 8-character WhatsApp Link-Device Pairing Code STRICTLY for the configured sender number (919940660868).
+pub async fn pair_configured_whatsapp_sender(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            )
+        })?;
+    let url = format!(
+        "{}/pair",
+        state.config.whatsapp_gateway_url.trim_end_matches('/')
+    );
+    let resp = client
+        .post(&url)
+        .json(&json!({}))
+        .send()
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": e.to_string() })),
+            )
+        })?;
+    let body: Value = resp.json().await.unwrap_or_else(|_| json!({}));
+    Ok(Json(body))
+}
+
+/// GET /whatsapp-link
+/// Simple one-click page for linking the configured DriveGuard WhatsApp Sender (+91 9940660868).
+pub async fn whatsapp_sender_link_page() -> Html<&'static str> {
+    Html(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DriveGuard — Link WhatsApp Sender (+91 9940660868)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #EEF6FF; color: #0F1E36; margin: 0; padding: 24px; display: flex; justify-content: center; }
+    .card { max-width: 440px; width: 100%; background: #fff; border-radius: 24px; padding: 26px; box-shadow: 0 12px 32px rgba(30,100,200,0.12); text-align: center; }
+    .badge { display: inline-block; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 800; background: #DCFCE7; color: #166534; margin-bottom: 12px; }
+    .code-box { font-size: 32px; font-weight: 900; letter-spacing: 5px; color: #1E78F0; background: #F0F7FF; border: 2px dashed #93C5FD; border-radius: 16px; padding: 18px; margin: 16px 0; }
+    button { width: 100%; padding: 15px; border: 0; border-radius: 28px; background: linear-gradient(90deg,#1E78F0,#155EEF); color: #fff; font-size: 15.5px; font-weight: 800; cursor: pointer; }
+    button:disabled { opacity: 0.6; }
+    ol { text-align: left; font-size: 13.5px; line-height: 1.6; color: #334155; padding-left: 20px; }
+    img.qr { width: 220px; height: 220px; margin: 12px auto; border-radius: 14px; border: 1px solid #E2E8F0; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="statusBadge" class="badge">Checking WhatsApp Status...</div>
+    <h2 style="margin:4px 0 6px;">Link WhatsApp OTP Sender</h2>
+    <p style="margin:0 0 14px;font-size:14px;color:#475569;">Sender Number: <b>+91 9940660868</b></p>
+    <div id="codeBox" class="code-box" style="display:none;">----</div>
+    <img id="qrImg" class="qr" alt="WhatsApp QR" />
+    <button id="pairBtn" onclick="generateCode()">Get 8-Digit WhatsApp Pairing Code</button>
+    <ol>
+      <li>Open <b>WhatsApp</b> on phone <b>9940660868</b>.</li>
+      <li>Tap <b>⋮ (Menu) → Linked devices → Link a device</b>.</li>
+      <li>Tap <b>"Link with phone number instead"</b> at the bottom (or scan the QR above) and enter the 8-digit code shown here.</li>
+    </ol>
+  </div>
+  <script>
+    async function checkStatus() {
+      try {
+        const r = await fetch('/api/auth/whatsapp/status');
+        const d = await r.json();
+        const b = document.getElementById('statusBadge');
+        if (d.sender_linked) {
+          b.textContent = 'CONNECTED ✓ (+' + (d.sender_number || '919940660868') + ')';
+          b.style.background = '#DCFCE7';
+          document.getElementById('pairBtn').textContent = 'WhatsApp Connected & Sending OTPs ✓';
+          document.getElementById('pairBtn').disabled = true;
+          document.getElementById('codeBox').style.display = 'none';
+          document.getElementById('qrImg').style.display = 'none';
+        } else {
+          b.textContent = 'NOT LINKED YET — READY TO PAIR';
+          b.style.background = '#FEF3C7';
+          b.style.color = '#92400E';
+        }
+      } catch (_) {}
+    }
+    async function generateCode() {
+      const btn = document.getElementById('pairBtn');
+      btn.disabled = true;
+      btn.textContent = 'Generating Pairing Code...';
+      try {
+        const r = await fetch('/api/auth/whatsapp/pair-sender', { method: 'POST' });
+        const d = await r.json();
+        if (d.already_connected) {
+          checkStatus();
+          return;
+        }
+        if (d.pairing_code) {
+          const cb = document.getElementById('codeBox');
+          cb.textContent = d.pairing_code;
+          cb.style.display = 'block';
+        }
+        if (d.qr_data_url) {
+          const qi = document.getElementById('qrImg');
+          qi.src = d.qr_data_url;
+          qi.style.display = 'block';
+        }
+        btn.textContent = 'Refresh Pairing Code';
+      } catch (e) {
+        btn.textContent = 'Try Again';
+      }
+      btn.disabled = false;
+    }
+    checkStatus();
+    setInterval(checkStatus, 4000);
+  </script>
+</body>
+</html>"#,
     )
 }

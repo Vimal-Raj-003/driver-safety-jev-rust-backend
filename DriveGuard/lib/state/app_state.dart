@@ -454,6 +454,39 @@ class DriveSafeState extends ChangeNotifier {
     );
   }
 
+  Future<({bool sent, String message})> requestEmailOtp({
+    required String email,
+  }) async {
+    final res = await api.sendEmailOtp(email: email);
+    if (res['sent'] == true) {
+      return (
+        sent: true,
+        message: res['message']?.toString() ??
+            '6-digit OTP sent to your email address',
+      );
+    }
+    return (
+      sent: false,
+      message: res['error']?.toString() ?? 'Unable to send Email OTP right now.',
+    );
+  }
+
+  Future<({bool ok, bool needsProfileSetup, String message})>
+      verifyEmailOtpAndSignIn({
+    required String email,
+    required String otpCode,
+  }) async {
+    final res = await api.verifyEmailOtp(email: email, otpCode: otpCode);
+    if (res['ok'] != true) {
+      return (
+        ok: false,
+        needsProfileSetup: true,
+        message: res['error']?.toString() ?? 'Invalid Email OTP.',
+      );
+    }
+    return _applyVerifiedAuthPayload(res, fallbackMobile: '', fallbackEmail: email);
+  }
+
   Future<({bool ok, bool needsProfileSetup, String message})>
       verifyWhatsAppOtpAndSignIn({
     required String mobileNumber,
@@ -470,16 +503,31 @@ class DriveSafeState extends ChangeNotifier {
         message: res['error']?.toString() ?? 'Invalid WhatsApp OTP.',
       );
     }
+    return _applyVerifiedAuthPayload(
+      res,
+      fallbackMobile: mobileNumber,
+      fallbackEmail: '',
+    );
+  }
 
+  Future<({bool ok, bool needsProfileSetup, String message})>
+      _applyVerifiedAuthPayload(
+    Map<String, dynamic> res, {
+    required String fallbackMobile,
+    required String fallbackEmail,
+  }) async {
     final user = res['user'] as Map<String, dynamic>? ?? const {};
     final rawContacts =
         res['emergency_contacts'] as List<dynamic>? ?? const [];
 
     final savedFace = user['face_registered'] as bool? ?? false;
+    final rawMobile = (user['mobile_number'] as String? ?? fallbackMobile).trim();
+    final cleanMobile = rawMobile.startsWith('pending_') ? '' : rawMobile;
+
     _profile = DriverProfile(
       fullName: (user['full_name'] as String? ?? '').trim(),
-      mobile: (user['mobile_number'] as String? ?? mobileNumber).trim(),
-      email: (user['email'] as String? ?? '').trim(),
+      mobile: cleanMobile,
+      email: (user['email'] as String? ?? fallbackEmail).trim(),
       vehicleType: (user['vehicle_type'] as String? ?? '').trim(),
       vehicleNumber: (user['vehicle_number'] as String? ?? '').trim(),
       vehicleModel: (user['vehicle_model'] as String? ?? '').trim(),
@@ -508,6 +556,7 @@ class DriveSafeState extends ChangeNotifier {
 
     final needsSetup = (res['needs_profile_setup'] as bool?) ??
         (_profile.fullName.trim().isEmpty ||
+            _profile.mobile.trim().isEmpty ||
             _profile.vehicleNumber.trim().isEmpty ||
             _contacts.isEmpty);
 
@@ -519,7 +568,7 @@ class DriveSafeState extends ChangeNotifier {
       ok: true,
       needsProfileSetup: needsSetup,
       message: needsSetup
-          ? 'WhatsApp verified! Please enter and save your driver details.'
+          ? 'OTP verified! Please enter and save your driver details.'
           : 'Welcome back, ${_profile.firstName}!',
     );
   }

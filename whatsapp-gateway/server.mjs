@@ -1,6 +1,8 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import dns from "node:dns/promises";
+import nodemailer from "nodemailer";
 import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
@@ -12,6 +14,7 @@ import makeWASocket, {
 
 const PORT = Number(process.env.PORT || 3100);
 const AUTH_DIR = process.env.AUTH_DIR || "/app/auth_info";
+const DEFAULT_WA_SENDER = String(process.env.WHATSAPP_SENDER_NUMBER || "").replace(/\D/g, "");
 const logger = pino({ level: "warn" });
 
 let sock = null;
@@ -113,6 +116,84 @@ async function startWhatsAppSocket() {
   });
 }
 
+async function deliverEmailOtp({ toEmail, otpCode }) {
+  const smtpHost = process.env.SMTP_HOST || "email-smtp.ap-southeast-2.amazonaws.com";
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpUser = (process.env.SMTP_USER || "").trim();
+  const smtpPass = (process.env.SMTP_PASS || "").trim();
+  const smtpFrom = process.env.SMTP_FROM || "DriveGuard Safety <noreply@vimsenterprise.com>";
+
+  const subject = `${otpCode} is your DriveGuard Login OTP`;
+  const text = `DriveGuard Email Verification\n\nYour 6-digit login OTP is: ${otpCode}\n\nValid for 5 minutes. Do not share this code with anyone.`;
+  const html = `
+    <div style="font-family:Segoe UI,Roboto,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border-radius:16px;background:#F4F9FF;border:1px solid #DBEAFE;">
+      <h2 style="margin:0 0 8px;color:#0F1E36;">DriveGuard Verification</h2>
+      <p style="margin:0 0 18px;color:#475569;font-size:14px;">Use the 6-digit verification code below to sign in and set up your driver profile:</p>
+      <div style="background:#FFFFFF;border-radius:14px;padding:18px;text-align:center;border:1px solid #BFDBFE;">
+        <span style="font-size:30px;font-weight:800;letter-spacing:6px;color:#1E78F0;">${otpCode}</span>
+      </div>
+      <p style="margin:16px 0 0;color:#64748B;font-size:12px;">Valid for 5 minutes. Do not share this OTP with anyone.</p>
+    </div>
+  `;
+
+  let primaryErr = null;
+  if (smtpUser && smtpPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+        connectionTimeout: 8000,
+        greetingTimeout: 8000
+      });
+      const info = await transporter.sendMail({
+        from: smtpFrom,
+        to: toEmail,
+        subject,
+        text,
+        html
+      });
+      return { ok: true, mode: "ses_smtp", messageId: info.messageId };
+    } catch (err) {
+      primaryErr = err;
+      console.warn("Primary SES SMTP failed:", err?.message || err);
+    }
+  }
+
+  // Secondary Direct MX fallback from SPF-authorized VPS IP (vimsenterprise.com SPF +ip4:194.164.148.104)
+  try {
+    const domain = toEmail.split("@")[1];
+    if (domain) {
+      const mxRecords = await dns.resolveMx(domain);
+      mxRecords.sort((a, b) => a.priority - b.priority);
+      if (mxRecords.length > 0) {
+        const directTransport = nodemailer.createTransport({
+          host: mxRecords[0].exchange,
+          port: 25,
+          secure: false,
+          name: "vimsenterprise.com",
+          tls: { rejectUnauthorized: false },
+          connectionTimeout: 6000,
+          greetingTimeout: 6000
+        });
+        const info = await directTransport.sendMail({
+          from: smtpFrom,
+          to: toEmail,
+          subject,
+          text,
+          html
+        });
+        return { ok: true, mode: "direct_mx_spf", messageId: info.messageId };
+      }
+    }
+  } catch (mxErr) {
+    console.warn("Direct MX fallback failed:", mxErr?.message || mxErr);
+  }
+
+  throw primaryErr || new Error("Email SMTP credentials not configured or rejected by SES");
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -146,6 +227,7 @@ const server = http.createServer(async (req, res) => {
         connected: isConnected,
         state: connectionState,
         sender_number: senderNumber,
+        configured_sender_number: DEFAULT_WA_SENDER || null,
         last_pairing_code: lastPairingCode,
         has_qr: !!latestQrDataUrl,
         qr_data_url: latestQrDataUrl
@@ -166,9 +248,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/pair") {
       const body = await readJsonBody(req);
-      const digits = String(body.phone || "").replace(/\D/g, "");
+      const digits = String(body.phone || DEFAULT_WA_SENDER || "").replace(/\D/g, "");
       if (digits.length < 10) {
-        return sendJson(res, 400, { ok: false, error: "Enter full phone number with country code (e.g. 919876543210)" });
+        return sendJson(res, 400, { ok: false, error: "Enter full phone number with country code (e.g. 919940660868)" });
       }
       if (isConnected) {
         return sendJson(res, 200, {
@@ -177,9 +259,11 @@ const server = http.createServer(async (req, res) => {
           sender_number: senderNumber
         });
       }
-      if (!sock) {
-        await startWhatsAppSocket();
-      }
+      // Fresh socket state ensures clean pairing code generation
+      try { sock?.end(undefined); } catch (_) {}
+      latestQr = null;
+      clearAuthFolder();
+      await startWhatsAppSocket();
       await waitForSocketQrOrReady(6500);
       const rawCode = await sock.requestPairingCode(digits);
       const formatted =
@@ -190,7 +274,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         phone: digits,
-        pairing_code: formatted
+        pairing_code: formatted,
+        qr_data_url: latestQrDataUrl
       });
     }
 
@@ -205,7 +290,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 503, {
           ok: false,
           sender_linked: false,
-          error: "WhatsApp sender number is not linked yet"
+          error: "WhatsApp sender number (+91 9940660868) is awaiting one-time device link approval on WhatsApp."
         });
       }
 
@@ -237,9 +322,20 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (req.method === "POST" && url.pathname === "/send-email-otp") {
+      const body = await readJsonBody(req);
+      const toEmail = String(body.to_email || "").trim().toLowerCase();
+      const otpCode = String(body.otp_code || "").trim();
+      if (!toEmail.includes("@") || !otpCode) {
+        return sendJson(res, 400, { ok: false, error: "Valid email and otp_code are required" });
+      }
+      const mailRes = await deliverEmailOtp({ toEmail, otpCode });
+      return sendJson(res, 200, mailRes);
+    }
+
     return sendJson(res, 404, { error: "Not found" });
   } catch (err) {
-    console.error("WhatsApp gateway error:", err);
+    console.error("Gateway error:", err);
     return sendJson(res, 500, { ok: false, error: String(err?.message || err) });
   }
 });
@@ -247,5 +343,5 @@ const server = http.createServer(async (req, res) => {
 startWhatsAppSocket().catch((err) => console.error("Initial WA start error:", err));
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`DriveGuard WhatsApp OTP Gateway listening on 0.0.0.0:${PORT}`);
+  console.log(`DriveGuard WhatsApp + Email OTP Gateway listening on 0.0.0.0:${PORT}`);
 });

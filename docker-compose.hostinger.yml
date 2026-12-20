@@ -23,6 +23,12 @@ services:
     environment:
       PORT: 3100
       AUTH_DIR: /app/auth_info
+      WHATSAPP_SENDER_NUMBER: ${WHATSAPP_SENDER_NUMBER:-919940660868}
+      SMTP_HOST: ${SMTP_HOST:-email-smtp.ap-southeast-2.amazonaws.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-DriveGuard Safety <noreply@vimsenterprise.com>}
     volumes:
       - driveguard_whatsapp_auth:/app/auth_info
 

@@ -486,6 +486,7 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
+  bool _useEmail = false;
   bool _otpSent = false;
   bool _isLoading = false;
   String? _statusError;
@@ -513,6 +514,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   String get _formattedContact {
     final raw = _contactCtrl.text.trim();
+    if (_useEmail) return raw;
     return raw.startsWith('+') ? raw : '$_countryCode $raw';
   }
 
@@ -522,9 +524,11 @@ class _AuthScreenState extends State<AuthScreen> {
       _isLoading = true;
       _statusError = null;
     });
-    final res = await widget.appState.requestWhatsAppOtp(
-      mobileNumber: _formattedContact,
-    );
+    final res = _useEmail
+        ? await widget.appState.requestEmailOtp(email: _formattedContact)
+        : await widget.appState.requestWhatsAppOtp(
+            mobileNumber: _formattedContact,
+          );
     if (!mounted) return;
     if (res.sent) {
       setState(() {
@@ -558,10 +562,15 @@ class _AuthScreenState extends State<AuthScreen> {
       _isLoading = true;
       _statusError = null;
     });
-    final res = await widget.appState.verifyWhatsAppOtpAndSignIn(
-      mobileNumber: _formattedContact,
-      otpCode: _otpCtrl.text.trim(),
-    );
+    final res = _useEmail
+        ? await widget.appState.verifyEmailOtpAndSignIn(
+            email: _formattedContact,
+            otpCode: _otpCtrl.text.trim(),
+          )
+        : await widget.appState.verifyWhatsAppOtpAndSignIn(
+            mobileNumber: _formattedContact,
+            otpCode: _otpCtrl.text.trim(),
+          );
     if (!mounted) return;
     setState(() => _isLoading = false);
 
@@ -622,7 +631,7 @@ class _AuthScreenState extends State<AuthScreen> {
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final topGap = (constraints.maxHeight * 0.07).clamp(24.0, 52.0);
+                final topGap = (constraints.maxHeight * 0.06).clamp(22.0, 48.0);
                 return SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(horizontal: 26),
                   child: ConstrainedBox(
@@ -640,9 +649,9 @@ class _AuthScreenState extends State<AuthScreen> {
                             fit: BoxFit.contain,
                           ),
                           const SizedBox(height: 16),
-                          const Text(
-                            'WhatsApp Login',
-                            style: TextStyle(
+                          Text(
+                            _useEmail ? 'Email OTP Login' : 'WhatsApp OTP Login',
+                            style: const TextStyle(
                               fontSize: 27,
                               fontWeight: FontWeight.w800,
                               color: AppColors.navyDark,
@@ -650,80 +659,143 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          const Text(
-                            'Verify your WhatsApp number via OTP,\nthen enter your driver details to start.',
+                          Text(
+                            _useEmail
+                                ? 'Receive a 6-digit OTP on your email,\nthen enter and save your driver details.'
+                                : 'Receive a 6-digit OTP on WhatsApp,\nthen enter and save your driver details.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 14,
                               height: 1.4,
                               fontWeight: FontWeight.w500,
                               color: Color(0xFF475569),
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 22),
 
-                          // WhatsApp Verification Mode Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFDCFCE7),
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(
-                                color: const Color(0xFF22C55E).withValues(alpha: 0.4),
+                          // Segmented Switcher: WhatsApp | Email
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 260),
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryBlue.withValues(alpha: 0.09),
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () => setState(() {
+                                          _useEmail = false;
+                                          _otpSent = false;
+                                          _statusError = null;
+                                          _contactCtrl.clear();
+                                          _otpCtrl.clear();
+                                        }),
+                                        child: AnimatedContainer(
+                                          duration: const Duration(milliseconds: 200),
+                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                          decoration: BoxDecoration(
+                                            color: !_useEmail ? Colors.white : Colors.transparent,
+                                            borderRadius: BorderRadius.circular(20),
+                                            boxShadow: !_useEmail ? AppColors.softCardShadow : null,
+                                          ),
+                                          child: Center(
+                                            child: Text(
+                                              'WhatsApp',
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: !_useEmail ? FontWeight.w800 : FontWeight.w600,
+                                                color: !_useEmail ? const Color(0xFF16A34A) : AppColors.navyMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () => setState(() {
+                                          _useEmail = true;
+                                          _otpSent = false;
+                                          _statusError = null;
+                                          _contactCtrl.clear();
+                                          _otpCtrl.clear();
+                                        }),
+                                        child: AnimatedContainer(
+                                          duration: const Duration(milliseconds: 200),
+                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                          decoration: BoxDecoration(
+                                            color: _useEmail ? Colors.white : Colors.transparent,
+                                            borderRadius: BorderRadius.circular(20),
+                                            boxShadow: _useEmail ? AppColors.softCardShadow : null,
+                                          ),
+                                          child: Center(
+                                            child: Text(
+                                              'Email',
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: _useEmail ? FontWeight.w800 : FontWeight.w600,
+                                                color: _useEmail ? AppColors.primaryBlue : AppColors.navyMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.chat_rounded,
-                                  color: Color(0xFF16A34A),
-                                  size: 18,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  '6-Digit OTP via WhatsApp',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF166534),
-                                  ),
-                                ),
-                              ],
-                            ),
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 22),
 
-                          // WhatsApp Phone Number Input
-                          _PhonePillInput(
-                            controller: _contactCtrl,
-                            flag: _countryFlag,
-                            countryCode: _countryCode,
-                            countryOptions: _countryOptions,
-                            onCountryChanged: (flag, code) {
-                              setState(() {
-                                _countryFlag = flag;
-                                _countryCode = code;
-                                _otpSent = false;
-                              });
-                            },
-                            validator: (v) {
-                              final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                              if (digits.length < 7) {
-                                return 'Enter your WhatsApp mobile number';
-                              }
-                              return null;
-                            },
-                          ),
+                          // Input Field: Email or WhatsApp Mobile Number
+                          if (_useEmail)
+                            _CleanPillInput(
+                              controller: _contactCtrl,
+                              hintText: 'Enter your email address',
+                              icon: Icons.mail_outline_rounded,
+                              keyboardType: TextInputType.emailAddress,
+                              validator: (v) {
+                                final val = (v ?? '').trim();
+                                if (!val.contains('@') || !val.contains('.')) {
+                                  return 'Enter a valid email address';
+                                }
+                                return null;
+                              },
+                            )
+                          else
+                            _PhonePillInput(
+                              controller: _contactCtrl,
+                              flag: _countryFlag,
+                              countryCode: _countryCode,
+                              countryOptions: _countryOptions,
+                              onCountryChanged: (flag, code) {
+                                setState(() {
+                                  _countryFlag = flag;
+                                  _countryCode = code;
+                                  _otpSent = false;
+                                });
+                              },
+                              validator: (v) {
+                                final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                if (digits.length < 7) {
+                                  return 'Enter your WhatsApp mobile number';
+                                }
+                                return null;
+                              },
+                            ),
 
                           if (_otpSent) ...[
                             const SizedBox(height: 14),
                             _CleanPillInput(
                               controller: _otpCtrl,
-                              hintText: 'Enter 6-digit WhatsApp OTP',
+                              hintText: _useEmail
+                                  ? 'Enter 6-digit Email OTP'
+                                  : 'Enter 6-digit WhatsApp OTP',
                               icon: Icons.verified_user_outlined,
                               iconColor: AppColors.safeGreen,
                               keyboardType: TextInputType.number,
@@ -739,7 +811,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 ),
                               ),
                               validator: (v) => (v == null || v.trim().length < 4)
-                                  ? 'Enter the OTP sent to your WhatsApp'
+                                  ? 'Enter the 6-digit OTP'
                                   : null,
                             ),
                             const SizedBox(height: 6),
@@ -753,9 +825,11 @@ class _AuthScreenState extends State<AuthScreen> {
                                           _otpCtrl.clear();
                                           _statusError = null;
                                         }),
-                                child: const Text(
-                                  'Change WhatsApp Number',
-                                  style: TextStyle(
+                                child: Text(
+                                  _useEmail
+                                      ? 'Change Email Address'
+                                      : 'Change WhatsApp Number',
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.navyMuted,
@@ -801,8 +875,12 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                               child: _PillArrowButton(
                                 label: _otpSent
-                                    ? 'Verify WhatsApp OTP'
-                                    : 'Send WhatsApp OTP',
+                                    ? (_useEmail
+                                        ? 'Verify Email OTP'
+                                        : 'Verify WhatsApp OTP')
+                                    : (_useEmail
+                                        ? 'Send Email OTP'
+                                        : 'Send WhatsApp OTP'),
                                 isLoading: _isLoading,
                                 onPressed:
                                     _otpSent ? _verifyAndSubmit : _sendOtpOrContinue,

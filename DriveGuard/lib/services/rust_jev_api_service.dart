@@ -111,6 +111,74 @@ class RustJevApiService {
     }
   }
 
+  Future<Map<String, dynamic>> sendEmailOtp({
+    required String email,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/email/send-otp'),
+            headers: _headers,
+            body: jsonEncode({
+              'email': email.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 14));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && (data['sent'] as bool? ?? false)) {
+        return {
+          'sent': true,
+          'email': data['email'] ?? email.trim(),
+          'message': data['message'] ?? '6-digit OTP sent to your email',
+        };
+      }
+      return {
+        'sent': false,
+        'error': data['error'] ?? 'Unable to send Email OTP right now.',
+      };
+    } catch (_) {
+      return {
+        'sent': false,
+        'error': 'Cannot reach server. Check your internet connection.',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyEmailOtp({
+    required String email,
+    required String otpCode,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/email/verify-otp'),
+            headers: _headers,
+            body: jsonEncode({
+              'email': email.trim(),
+              'otp_code': otpCode.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['token'] != null) {
+        _jwtToken = data['token'] as String?;
+        return {
+          'ok': true,
+          ...data,
+        };
+      }
+      return {
+        'ok': false,
+        'error': data['error'] ?? 'Invalid or expired Email OTP.',
+      };
+    } catch (_) {
+      return {
+        'ok': false,
+        'error': 'Unable to verify Email OTP. Please check your connection.',
+      };
+    }
+  }
+
   Future<Map<String, dynamic>?> registerDriverAndPrimaryContact({
     required String fullName,
     required String mobileNumber,

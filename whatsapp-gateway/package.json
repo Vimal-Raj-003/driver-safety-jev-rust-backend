@@ -1,6 +1,6 @@
 {
   "name": "driveguard-whatsapp-otp-gateway",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "main": "server.mjs",
   "scripts": {
@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^6.7.16",
+    "nodemailer": "^6.10.0",
     "pino": "^9.6.0",
     "qrcode": "^1.5.4"
   }

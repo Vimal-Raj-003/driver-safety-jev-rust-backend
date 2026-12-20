@@ -95,6 +95,17 @@ pub struct WhatsAppVerifyOtpRequest {
     pub otp_code: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct EmailSendOtpRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EmailVerifyOtpRequest {
+    pub email: String,
+    pub otp_code: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct WhatsAppVerifyOtpResponse {
     pub token: String,

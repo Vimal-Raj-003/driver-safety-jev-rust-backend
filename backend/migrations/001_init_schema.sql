@@ -183,3 +183,4 @@ CREATE TABLE IF NOT EXISTS whatsapp_otp_codes (
 );
 
 CREATE INDEX IF NOT EXISTS idx_whatsapp_otp_phone ON whatsapp_otp_codes(phone_number, created_at DESC);
+ALTER TABLE whatsapp_otp_codes ALTER COLUMN phone_number TYPE VARCHAR(180);

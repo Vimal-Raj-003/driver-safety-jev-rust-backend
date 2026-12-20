@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
 import '../state/app_state.dart';
@@ -33,18 +34,49 @@ class DrivingModeScreen extends StatefulWidget {
   State<DrivingModeScreen> createState() => _DrivingModeScreenState();
 }
 
-class _DrivingModeScreenState extends State<DrivingModeScreen> {
+class _DrivingModeScreenState extends State<DrivingModeScreen>
+    with SingleTickerProviderStateMixin {
   late int _viewIndex;
+  late final AnimationController _roadTicker;
+  final ValueNotifier<double> _roadPhase = ValueNotifier<double>(0.0);
+  Duration _lastTick = Duration.zero;
 
   @override
   void initState() {
     super.initState();
     _viewIndex = widget.initialTabIndex;
+    _roadTicker = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 10),
+    )..addListener(_onRoadTick);
+    _roadTicker.repeat();
+
     if (!widget.appState.isDriving) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         widget.appState.startDriving();
       });
     }
+  }
+
+  void _onRoadTick() {
+    final now = _roadTicker.lastElapsedDuration ?? Duration.zero;
+    final dt = (now - _lastTick).inMicroseconds / 1000000.0;
+    _lastTick = now;
+    if (dt <= 0 || dt > 0.25) return;
+
+    final s = widget.appState;
+    if (_viewIndex == 0 && !s.isDrivingPaused && s.currentSpeedKmh > 0) {
+      final speedFactor = s.currentSpeedKmh / 65.0;
+      _roadPhase.value = (_roadPhase.value + dt * 0.85 * speedFactor) % 1.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _roadTicker.removeListener(_onRoadTick);
+    _roadTicker.dispose();
+    _roadPhase.dispose();
+    super.dispose();
   }
 
   Color _statusColor(MonitoringStatus s) {
@@ -78,13 +110,38 @@ class _DrivingModeScreenState extends State<DrivingModeScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Full-bleed scenic highway rear car 3D illustration
-        Image.asset(
-          'assets/images/highway_car_rear.jpg',
-          fit: BoxFit.cover,
-          alignment: Alignment.bottomCenter,
-          errorBuilder: (_, _, _) => Container(
-            decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
+        // Full-bleed realistic 3D highway & white sedan with subtle speed motion
+        ValueListenableBuilder<double>(
+          valueListenable: _roadPhase,
+          builder: (context, phase, child) {
+            final bounce = (!s.isDrivingPaused && s.currentSpeedKmh > 0)
+                ? math.sin(phase * math.pi * 14) *
+                    (0.6 + (s.currentSpeedKmh / 110.0) * 1.1)
+                : 0.0;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Transform.translate(
+                  offset: Offset(0, bounce),
+                  child: child,
+                ),
+                CustomPaint(
+                  painter: _SpeedMotionOverlayPainter(
+                    phase: phase,
+                    speedKmh: s.currentSpeedKmh,
+                    isPaused: s.isDrivingPaused,
+                  ),
+                ),
+              ],
+            );
+          },
+          child: Image.asset(
+            'assets/images/highway_car_rear.jpg',
+            fit: BoxFit.cover,
+            alignment: Alignment.bottomCenter,
+            errorBuilder: (_, _, _) => Container(
+              decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
+            ),
           ),
         ),
         // Soft sky fade on top so speedometer text pops crisply
@@ -93,12 +150,12 @@ class _DrivingModeScreenState extends State<DrivingModeScreen> {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              stops: const [0.0, 0.46, 0.78, 1.0],
+              stops: const [0.0, 0.44, 0.76, 1.0],
               colors: [
-                const Color(0xFFE9F4FF).withValues(alpha: 0.92),
-                const Color(0xFFE9F4FF).withValues(alpha: 0.55),
-                Colors.black.withValues(alpha: 0.15),
-                Colors.black.withValues(alpha: 0.58),
+                const Color(0xFFE9F4FF).withValues(alpha: 0.90),
+                const Color(0xFFE9F4FF).withValues(alpha: 0.45),
+                Colors.black.withValues(alpha: 0.10),
+                Colors.black.withValues(alpha: 0.55),
               ],
             ),
           ),
@@ -128,15 +185,15 @@ class _DrivingModeScreenState extends State<DrivingModeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                // Circular 72 km/h Speedometer Gauge
+                const SizedBox(height: 28),
+                // Circular 72 km/h Speedometer Gauge (comfortably centered in sky)
                 SpeedometerArcGauge(
                   speedKmh: s.currentSpeedKmh,
                   speedLimit: s.speedLimitKmh,
                 ),
                 // Speed Demo Slider pill
                 Container(
-                  margin: const EdgeInsets.only(top: 4),
+                  margin: const EdgeInsets.only(top: 14),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.86),
@@ -742,5 +799,63 @@ class _SimChip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _SpeedMotionOverlayPainter extends CustomPainter {
+  final double phase;
+  final int speedKmh;
+  final bool isPaused;
+
+  const _SpeedMotionOverlayPainter({
+    required this.phase,
+    required this.speedKmh,
+    required this.isPaused,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (isPaused || speedKmh < 20) return;
+
+    final w = size.width;
+    final h = size.height;
+    final intensity = ((speedKmh - 15) / 95.0).clamp(0.0, 1.0);
+    final vanish = Offset(w * 0.50, h * 0.54);
+
+    const streakCount = 10;
+    final streakPaint = Paint()..strokeCap = StrokeCap.round;
+
+    for (int i = 0; i < streakCount; i++) {
+      final side = i.isEven ? -1.0 : 1.0;
+      final t = ((i / streakCount) + phase * 1.4) % 1.0;
+      final p0 = math.pow(t, 2.0).toDouble();
+      final p1 = math.pow((t + 0.10).clamp(0.0, 1.0), 2.0).toDouble();
+      if (p1 <= p0) continue;
+
+      final angleOffset = 0.22 + (i % 3) * 0.12;
+      final dirX = side * (0.55 + angleOffset);
+      final dirY = 0.42 + (i % 2) * 0.16;
+
+      final start = Offset(
+        vanish.dx + dirX * w * (0.14 + p0 * 0.72),
+        vanish.dy + dirY * h * (0.04 + p0 * 0.46),
+      );
+      final end = Offset(
+        vanish.dx + dirX * w * (0.14 + p1 * 0.72),
+        vanish.dy + dirY * h * (0.04 + p1 * 0.46),
+      );
+
+      streakPaint
+        ..color = Colors.white.withValues(alpha: (0.10 + p0 * 0.26) * intensity)
+        ..strokeWidth = 1.1 + p1 * 1.8;
+      canvas.drawLine(start, end, streakPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpeedMotionOverlayPainter oldDelegate) {
+    return oldDelegate.phase != phase ||
+        oldDelegate.speedKmh != speedKmh ||
+        oldDelegate.isPaused != isPaused;
   }
 }

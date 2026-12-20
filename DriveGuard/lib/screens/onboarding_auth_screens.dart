@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
-/// 01 - Splash Screen (Image 1 Screen #1)
+/// 01 - Animated DriveGuard Splash Screen
 class SplashScreen extends StatefulWidget {
   final VoidCallback onFinished;
 
@@ -15,12 +15,44 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
   Timer? _timer;
+  late final AnimationController _introCtrl;
+  late final AnimationController _pulseCtrl;
+  late final Animation<double> _logoScale;
+  late final Animation<double> _logoFade;
+  late final Animation<Offset> _taglineSlide;
 
   @override
   void initState() {
     super.initState();
+    _introCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    )..forward();
+
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1900),
+    )..repeat();
+
+    _logoScale = Tween<double>(begin: 0.78, end: 1.0).animate(
+      CurvedAnimation(parent: _introCtrl, curve: Curves.easeOutBack),
+    );
+    _logoFade = CurvedAnimation(
+      parent: _introCtrl,
+      curve: const Interval(0.0, 0.65, curve: Curves.easeOut),
+    );
+    _taglineSlide = Tween<Offset>(
+      begin: const Offset(0, 0.35),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _introCtrl,
+        curve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+      ),
+    );
+
     _timer = Timer(const Duration(milliseconds: 2200), () {
       if (mounted) widget.onFinished();
     });
@@ -29,6 +61,8 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _introCtrl.dispose();
+    _pulseCtrl.dispose();
     super.dispose();
   }
 
@@ -37,66 +71,136 @@ class _SplashScreenState extends State<SplashScreen> {
     return Scaffold(
       body: Container(
         width: double.infinity,
-        decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFFFFFFFF),
+              Color(0xFFF3F8FF),
+              Color(0xFFE6F0FF),
+            ],
+          ),
+        ),
         child: SafeArea(
           child: Column(
             children: [
-              const Spacer(flex: 2),
-              const DriveSafeLogo(
-                size: 88,
-                showTitle: true,
-                showTagline: true,
-                tagline: 'Drive Smart. Stay Safe.',
+              const Spacer(flex: 3),
+
+              // Centerpiece: Animated DriveGuard Logo + AI Eye Radar Pulse Rings
+              SizedBox(
+                width: 300,
+                height: 240,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedBuilder(
+                      animation: _pulseCtrl,
+                      builder: (context, _) {
+                        return Stack(
+                          alignment: Alignment.center,
+                          children: List.generate(3, (i) {
+                            final t = (_pulseCtrl.value + i / 3) % 1.0;
+                            final size = 140.0 + (t * 155.0);
+                            final alpha = (1.0 - t) * 0.24;
+                            return Container(
+                              width: size,
+                              height: size,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.primaryBlue.withValues(alpha: alpha),
+                                  width: 2.0,
+                                ),
+                                color: AppColors.softBlue.withValues(alpha: alpha * 0.22),
+                              ),
+                            );
+                          }),
+                        );
+                      },
+                    ),
+                    FadeTransition(
+                      opacity: _logoFade,
+                      child: ScaleTransition(
+                        scale: _logoScale,
+                        child: Image.asset(
+                          'assets/images/driveguard_logo_transparent.png',
+                          width: 255,
+                          height: 148,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 28),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(26),
-                    boxShadow: AppColors.softCardShadow,
-                    border: Border.all(color: Colors.white, width: 2.5),
-                  ),
-                  child: const CarHeroBanner(
-                    height: 215,
-                    borderRadius: BorderRadius.all(Radius.circular(24)),
+
+              const SizedBox(height: 12),
+
+              // Animated Tagline
+              FadeTransition(
+                opacity: _logoFade,
+                child: SlideTransition(
+                  position: _taglineSlide,
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Drive Smart. Stay Safe.',
+                        style: TextStyle(
+                          color: AppColors.navyDark,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 44,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          gradient: AppColors.primaryButtonGradient,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const Spacer(flex: 2),
-              const SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                  strokeWidth: 3,
-                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.safeGreen),
+
+              const Spacer(flex: 3),
+
+              // Sleek Soft Blue Progress Bar + Caption (auto-navigates, no button)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 72),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0.08, end: 1.0),
+                    duration: const Duration(milliseconds: 2150),
+                    curve: Curves.easeInOutCubic,
+                    builder: (context, value, _) {
+                      return LinearProgressIndicator(
+                        value: value,
+                        minHeight: 5,
+                        backgroundColor: AppColors.primaryBlue.withValues(alpha: 0.14),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          AppColors.primaryBlue,
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
               const Text(
                 'Loading your safety companion...',
                 style: TextStyle(
-                  color: AppColors.navyMuted,
+                  color: AppColors.textSecondary,
                   fontSize: 13.5,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: () {
-                  _timer?.cancel();
-                  widget.onFinished();
-                },
-                child: const Text(
-                  'Tap to Continue →',
-                  style: TextStyle(
-                    color: AppColors.primaryBlue,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 34),
             ],
           ),
         ),
@@ -149,49 +253,26 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
             child: Column(
               children: [
-                // Top Page Indicators & Skip pill
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const SizedBox(width: 58),
-                    Row(
-                      children: List.generate(
-                        _slides.length,
-                        (idx) => AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          margin: const EdgeInsets.symmetric(horizontal: 3.5),
-                          width: idx == _pageIndex ? 18 : 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: idx == _pageIndex
-                                ? AppColors.primaryBlue
-                                : AppColors.primaryBlue.withValues(alpha: 0.22),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ),
-                    InkWell(
-                      onTap: widget.onDone,
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                // Top Page Indicators (centered)
+                Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List.generate(
+                      _slides.length,
+                      (idx) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        margin: const EdgeInsets.symmetric(horizontal: 3.5),
+                        width: idx == _pageIndex ? 18 : 7,
+                        height: 7,
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: AppColors.softCardShadow,
-                        ),
-                        child: const Text(
-                          'Skip',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navyMuted,
-                          ),
+                          color: idx == _pageIndex
+                              ? AppColors.primaryBlue
+                              : AppColors.primaryBlue.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
                 const SizedBox(height: 22),
                 Text(
@@ -250,16 +331,55 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                PrimaryGradientButton(
-                  label: _pageIndex < _slides.length - 1 ? 'Next' : 'Get Started',
-                  trailingArrow: true,
-                  onPressed: () {
-                    if (_pageIndex < _slides.length - 1) {
-                      setState(() => _pageIndex++);
-                    } else {
-                      widget.onDone();
-                    }
-                  },
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Container(
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(
+                            color: AppColors.primaryBlue.withValues(alpha: 0.22),
+                          ),
+                          boxShadow: AppColors.softCardShadow,
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: widget.onDone,
+                            borderRadius: BorderRadius.circular(26),
+                            child: const Center(
+                              child: Text(
+                                'Skip',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navyMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 3,
+                      child: PrimaryGradientButton(
+                        label: _pageIndex < _slides.length - 1 ? 'Next' : 'Get Started',
+                        trailingArrow: true,
+                        onPressed: () {
+                          if (_pageIndex < _slides.length - 1) {
+                            setState(() => _pageIndex++);
+                          } else {
+                            widget.onDone();
+                          }
+                        },
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
               ],
@@ -334,288 +454,702 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
   bool _isSignUp = false;
-  bool _useEmailOtp = false;
+  bool _useEmail = false;
   bool _otpSent = false;
   bool _isLoading = false;
+  String _countryFlag = '🇮🇳';
+  String _countryCode = '+91';
 
-  final _nameCtrl = TextEditingController(text: 'Ranjith Kumar');
-  final _emailCtrl = TextEditingController(text: 'ranjith.kumar@driveguard.ai');
-  final _mobileCtrl = TextEditingController(text: '+91 98765 43210');
+  static const _countryOptions = [
+    (flag: '🇮🇳', code: '+91', name: 'India'),
+    (flag: '🇺🇸', code: '+1', name: 'USA'),
+    (flag: '🇬🇧', code: '+44', name: 'UK'),
+    (flag: '🇦🇪', code: '+971', name: 'UAE'),
+    (flag: '🇸🇬', code: '+65', name: 'Singapore'),
+    (flag: '🇦🇺', code: '+61', name: 'Australia'),
+  ];
+
+  final _nameCtrl = TextEditingController();
+  final _contactCtrl = TextEditingController();
   final _otpCtrl = TextEditingController(text: '4829');
 
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _emailCtrl.dispose();
-    _mobileCtrl.dispose();
+    _contactCtrl.dispose();
     _otpCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _sendOtp() async {
+  String get _formattedContact {
+    final raw = _contactCtrl.text.trim();
+    if (_useEmail) return raw;
+    return raw.startsWith('+') ? raw : '$_countryCode $raw';
+  }
+
+  Future<void> _sendOtpOrContinue() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 400));
+    await Future<void>.delayed(const Duration(milliseconds: 350));
     if (!mounted) return;
     setState(() {
       _isLoading = false;
       _otpSent = true;
       _otpCtrl.text = '4829';
     });
-    final target = (!_isSignUp && !_useEmailOtp)
-        ? _mobileCtrl.text.trim()
-        : (_isSignUp ? _mobileCtrl.text.trim() : _emailCtrl.text.trim());
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('OTP 4829 sent to $target (Demo)')),
+      SnackBar(content: Text('OTP 4829 sent to $_formattedContact (Demo)')),
     );
   }
 
   Future<void> _verifyAndSubmit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 450));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
     if (!mounted) return;
     setState(() => _isLoading = false);
 
+    final contact = _formattedContact;
+
     if (_isSignUp) {
       widget.appState.signUp(
-        fullName: _nameCtrl.text,
-        email: _emailCtrl.text,
-        mobile: _mobileCtrl.text,
+        fullName: _nameCtrl.text.trim(),
+        email: _useEmail ? contact : 'ranjith.kumar@driveguard.ai',
+        mobile: _useEmail ? '+91 98765 43210' : contact,
       );
       widget.onStartSetupWizard();
     } else {
       widget.appState.signIn(
-        email: _useEmailOtp ? _emailCtrl.text : '',
-        mobile: _useEmailOtp ? '' : _mobileCtrl.text,
+        email: _useEmail ? contact : '',
+        mobile: _useEmail ? '' : contact,
       );
       widget.onLoginSuccess();
     }
   }
 
-  void _quickSocialSignIn(String provider) {
+  Future<void> _socialSignIn(String provider) async {
+    setState(() => _isLoading = true);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    widget.appState.signIn(email: 'ranjith.kumar@driveguard.ai');
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Connected with $provider (Demo)')),
+      SnackBar(content: Text('Signed in with $provider (Demo)')),
     );
-    widget.appState.signIn(email: _emailCtrl.text);
     widget.onLoginSuccess();
   }
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = _isSignUp
-        ? 'Create your account with phone & email'
-        : (_useEmailOtp
-            ? 'Enter your email ID to get a quick OTP'
-            : 'Enter your phone number to get an OTP');
-
     return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                children: [
-                  const SizedBox(height: 6),
-                  const DriveSafeLogo(size: 74, showTitle: false),
-                  const SizedBox(height: 16),
-                  Text(
-                    _isSignUp ? 'Create Account' : 'Welcome Back!',
-                    style: const TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.navyDark,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 22),
+      backgroundColor: Colors.white,
+      body: Stack(
+        children: [
+          // Crisp White upper canvas matching reference, subtle sky wash at bottom
+          Container(
+            width: double.infinity,
+            height: double.infinity,
+            color: Colors.white,
+          ),
 
-                  // New User Sign Up: Name + Phone Number + Email ID
-                  if (_isSignUp) ...[
-                    TextFormField(
-                      controller: _nameCtrl,
-                      decoration: const InputDecoration(
-                        hintText: 'Full Name',
-                        prefixIcon: Icon(Icons.person_outline_rounded, color: AppColors.navyMuted),
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().length < 2) ? 'Enter your full name' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _mobileCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        hintText: 'Phone Number',
-                        prefixIcon: Icon(Icons.phone_outlined, color: AppColors.navyMuted),
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().length < 8) ? 'Enter valid phone number' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        hintText: 'Email ID',
-                        prefixIcon: Icon(Icons.mail_outline_rounded, color: AppColors.navyMuted),
-                      ),
-                      validator: (v) => (v == null || !v.contains('@'))
-                          ? 'Enter a valid email ID'
-                          : null,
-                    ),
-                  ]
-                  // Returning User Sign In: Phone Number OR Email ID only (No Password!)
-                  else if (!_useEmailOtp) ...[
-                    TextFormField(
-                      controller: _mobileCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        hintText: 'Phone Number (+91 98765 43210)',
-                        prefixIcon: Icon(Icons.phone_android_rounded, color: AppColors.primaryBlue),
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().length < 8) ? 'Enter valid phone number' : null,
-                    ),
-                  ] else ...[
-                    TextFormField(
-                      controller: _emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        hintText: 'Email ID (no password needed)',
-                        prefixIcon: Icon(Icons.mail_outline_rounded, color: AppColors.primaryBlue),
-                      ),
-                      validator: (v) => (v == null || !v.contains('@'))
-                          ? 'Enter a valid email ID'
-                          : null,
-                    ),
-                  ],
+          // Top-left decorative soft blue wave
+          Positioned(
+            top: 0,
+            left: 0,
+            child: SizedBox(
+              width: 215,
+              height: 155,
+              child: CustomPaint(painter: _TopLeftWavePainter()),
+            ),
+          ),
 
-                  // OTP Verification Box once OTP is sent
-                  if (_otpSent) ...[
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _otpCtrl,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      decoration: InputDecoration(
-                        counterText: '',
-                        hintText: 'Enter 4-digit OTP (Demo: 4829)',
-                        prefixIcon: const Icon(Icons.verified_user_outlined, color: AppColors.safeGreen),
-                        suffixIcon: TextButton(
-                          onPressed: _sendOtp,
-                          child: const Text(
-                            'Resend',
-                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          // Bottom scenic highway + skyline + trees in our Soft Blue / Navy palette
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 235,
+            child: IgnorePointer(
+              child: CustomPaint(painter: _HighwayFooterPainter()),
+            ),
+          ),
+
+          // Main Content
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final topGap = _isSignUp
+                    ? (constraints.maxHeight * 0.11).clamp(44.0, 96.0)
+                    : (constraints.maxHeight * 0.16).clamp(64.0, 132.0);
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 26),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        children: [
+                          SizedBox(height: topGap),
+                          // Large transparent DriveGuard Logo matching reference proportions
+                          Image.asset(
+                            'assets/images/driveguard_logo_transparent.png',
+                            width: 245,
+                            height: 140,
+                            fit: BoxFit.contain,
                           ),
-                        ),
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().length < 4) ? 'Enter 4-digit OTP' : null,
-                    ),
-                  ],
+                          const SizedBox(height: 20),
 
-                  const SizedBox(height: 16),
-                  PrimaryGradientButton(
-                    label: _otpSent
-                        ? (_isSignUp ? 'Verify & Create Account' : 'Verify OTP & Sign In')
-                        : 'Send OTP',
-                    isLoading: _isLoading,
-                    onPressed: _otpSent ? _verifyAndSubmit : _sendOtp,
-                  ),
-
-                  if (!_isSignUp) ...[
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: Colors.blueGrey.withValues(alpha: 0.2))),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'or continue with',
-                            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                          // Heading
+                          Text(
+                            _isSignUp ? 'Create Account' : 'Welcome Back!',
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.navyDark,
+                              letterSpacing: -0.5,
+                            ),
                           ),
-                        ),
-                        Expanded(child: Divider(color: Colors.blueGrey.withValues(alpha: 0.2))),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    _AuthOptionPill(
-                      leading: const Text(
-                        'G',
-                        style: TextStyle(
-                          color: Color(0xFFEA4335),
-                          fontWeight: FontWeight.w900,
-                          fontSize: 18,
-                        ),
-                      ),
-                      label: 'Continue with Google',
-                      onTap: () => _quickSocialSignIn('Google Account'),
-                    ),
-                    const SizedBox(height: 10),
-                    _AuthOptionPill(
-                      leading: const Icon(Icons.apple_rounded, color: AppColors.navyDark, size: 22),
-                      label: 'Continue with Apple',
-                      onTap: () => _quickSocialSignIn('Apple ID'),
-                    ),
-                    const SizedBox(height: 10),
-                    _AuthOptionPill(
-                      leading: Icon(
-                        _useEmailOtp ? Icons.phone_android_rounded : Icons.mail_outline_rounded,
-                        color: AppColors.primaryBlue,
-                        size: 20,
-                      ),
-                      label: _useEmailOtp ? 'Use Phone Number (OTP)' : 'Continue with Email ID (OTP)',
-                      onTap: () => setState(() {
-                        _useEmailOtp = !_useEmailOtp;
-                        _otpSent = false;
-                      }),
-                    ),
-                  ],
+                          const SizedBox(height: 6),
+                          Text(
+                            _isSignUp
+                                ? 'Drive Safe. Stay Alert.'
+                                : 'Sign in to keep your journey safe',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                          if (_isSignUp) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: 56,
+                              height: 3,
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryBlue,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 22),
 
-                  const SizedBox(height: 20),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                          // Segmented Toggle: Phone | Email
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryBlue.withValues(alpha: 0.09),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: _AuthModeTab(
+                                    label: 'Phone',
+                                    isActive: !_useEmail,
+                                    onTap: () => setState(() {
+                                      _useEmail = false;
+                                      _otpSent = false;
+                                      _contactCtrl.clear();
+                                    }),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: _AuthModeTab(
+                                    label: 'Email',
+                                    isActive: _useEmail,
+                                    onTap: () => setState(() {
+                                      _useEmail = true;
+                                      _otpSent = false;
+                                      _contactCtrl.clear();
+                                    }),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Full Name (Sign Up only)
+                          if (_isSignUp) ...[
+                            _CleanPillInput(
+                              controller: _nameCtrl,
+                              hintText: 'Full Name',
+                              icon: Icons.person_outline_rounded,
+                              validator: (v) => (v == null || v.trim().length < 2)
+                                  ? 'Enter your full name'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+
+                          // Phone (with Country Code Picker) or Email Input
+                          if (_useEmail)
+                            _CleanPillInput(
+                              controller: _contactCtrl,
+                              hintText: 'Enter your email address',
+                              icon: Icons.mail_outline_rounded,
+                              keyboardType: TextInputType.emailAddress,
+                              validator: (v) {
+                                final val = (v ?? '').trim();
+                                if (!val.contains('@') || !val.contains('.')) {
+                                  return 'Enter a valid email address';
+                                }
+                                return null;
+                              },
+                            )
+                          else
+                            _PhonePillInput(
+                              controller: _contactCtrl,
+                              flag: _countryFlag,
+                              countryCode: _countryCode,
+                              countryOptions: _countryOptions,
+                              onCountryChanged: (flag, code) {
+                                setState(() {
+                                  _countryFlag = flag;
+                                  _countryCode = code;
+                                });
+                              },
+                              validator: (v) {
+                                final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                if (digits.length < 7) {
+                                  return 'Enter a valid mobile number';
+                                }
+                                return null;
+                              },
+                            ),
+
+                          // OTP Verification field (shown after tapping Send OTP)
+                          if (_otpSent) ...[
+                            const SizedBox(height: 14),
+                            _CleanPillInput(
+                              controller: _otpCtrl,
+                              hintText: 'Enter 4-digit OTP (Demo: 4829)',
+                              icon: Icons.verified_user_outlined,
+                              iconColor: AppColors.safeGreen,
+                              keyboardType: TextInputType.number,
+                              suffix: TextButton(
+                                onPressed: _sendOtpOrContinue,
+                                child: const Text(
+                                  'Resend',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primaryBlue,
+                                  ),
+                                ),
+                              ),
+                              validator: (v) => (v == null || v.trim().length < 4)
+                                  ? 'Enter 4-digit OTP'
+                                  : null,
+                            ),
+                          ],
+
+                          const SizedBox(height: 20),
+
+                          // Primary Pill Gradient Button ("Send OTP ->")
+                          _PillArrowButton(
+                            label: _otpSent
+                                ? (_isSignUp ? 'Verify & Create Account' : 'Verify & Sign In')
+                                : 'Send OTP',
+                            isLoading: _isLoading,
+                            onPressed: _otpSent ? _verifyAndSubmit : _sendOtpOrContinue,
+                          ),
+
+                          const SizedBox(height: 20),
+
+                          // Divider: or continue with
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Divider(
+                                  color: AppColors.navyMuted.withValues(alpha: 0.2),
+                                ),
+                              ),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(
+                                  'or continue with',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.navyMuted,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Divider(
+                                  color: AppColors.navyMuted.withValues(alpha: 0.2),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+
+                          // Compact Social Icon-Only Buttons (Google & Apple)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _CompactSocialIconBtn(
+                                tooltip: 'Continue with Google',
+                                onTap: () => _socialSignIn('Google'),
+                                child: const _GoogleGIcon(),
+                              ),
+                              const SizedBox(width: 18),
+                              _CompactSocialIconBtn(
+                                tooltip: 'Continue with Apple',
+                                onTap: () => _socialSignIn('Apple'),
+                                child: const Icon(
+                                  Icons.apple_rounded,
+                                  size: 28,
+                                  color: AppColors.navyDark,
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 22),
+
+                          // Clean Footer Toggle: New to DriveGuard? Create Account
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                _isSignUp
+                                    ? 'Already have an account? '
+                                    : 'New to DriveGuard? ',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  color: AppColors.navyMuted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () => setState(() {
+                                  _isSignUp = !_isSignUp;
+                                  _otpSent = false;
+                                }),
+                                child: Text(
+                                  _isSignUp ? 'Log In' : 'Create Account',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryBlue,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 170),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CleanPillInput extends StatelessWidget {
+  final TextEditingController controller;
+  final String hintText;
+  final IconData icon;
+  final Color iconColor;
+  final TextInputType? keyboardType;
+  final Widget? suffix;
+  final String? Function(String?)? validator;
+
+  const _CleanPillInput({
+    required this.controller,
+    required this.hintText,
+    required this.icon,
+    this.iconColor = AppColors.navyMuted,
+    this.keyboardType,
+    this.suffix,
+    this.validator,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      validator: validator,
+      style: const TextStyle(
+        fontSize: 14.5,
+        fontWeight: FontWeight.w500,
+        color: AppColors.navyDark,
+      ),
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: const TextStyle(
+          fontSize: 14.5,
+          color: AppColors.textSecondary,
+          fontWeight: FontWeight.w400,
+        ),
+        filled: true,
+        fillColor: Colors.white.withValues(alpha: 0.96),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        prefixIcon: Padding(
+          padding: const EdgeInsets.only(left: 14, right: 10),
+          child: Icon(icon, color: iconColor, size: 21),
+        ),
+        prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 24),
+        suffixIcon: suffix,
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.1),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.6),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.2),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.5),
+        ),
+      ),
+    );
+  }
+}
+
+class _AuthModeTab extends StatelessWidget {
+  final String label;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  const _AuthModeTab({
+    required this.label,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: isActive ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: isActive ? AppColors.softCardShadow : null,
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+              color: isActive ? AppColors.primaryBlue : AppColors.navyMuted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PhonePillInput extends StatelessWidget {
+  final TextEditingController controller;
+  final String flag;
+  final String countryCode;
+  final List<({String flag, String code, String name})> countryOptions;
+  final void Function(String flag, String code) onCountryChanged;
+  final String? Function(String?)? validator;
+
+  const _PhonePillInput({
+    required this.controller,
+    required this.flag,
+    required this.countryCode,
+    required this.countryOptions,
+    required this.onCountryChanged,
+    this.validator,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: TextInputType.phone,
+      validator: validator,
+      style: const TextStyle(
+        fontSize: 14.5,
+        fontWeight: FontWeight.w500,
+        color: AppColors.navyDark,
+      ),
+      decoration: InputDecoration(
+        hintText: '98765 43210',
+        hintStyle: const TextStyle(
+          fontSize: 14.5,
+          color: AppColors.textSecondary,
+          fontWeight: FontWeight.w400,
+        ),
+        filled: true,
+        fillColor: Colors.white.withValues(alpha: 0.96),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        prefixIcon: PopupMenuButton<({String flag, String code, String name})>(
+          tooltip: 'Select Country Code',
+          onSelected: (item) => onCountryChanged(item.flag, item.code),
+          itemBuilder: (context) => countryOptions
+              .map(
+                (opt) => PopupMenuItem(
+                  value: opt,
+                  child: Row(
                     children: [
+                      Text(opt.flag, style: const TextStyle(fontSize: 18)),
+                      const SizedBox(width: 10),
                       Text(
-                        _isSignUp ? 'Already have an account? ' : "Don't have an account? ",
+                        '${opt.name} (${opt.code})',
                         style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.navyMuted,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => setState(() {
-                          _isSignUp = !_isSignUp;
-                          _otpSent = false;
-                        }),
-                        child: Text(
-                          _isSignUp ? 'Sign In' : 'Sign Up',
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primaryBlue,
-                          ),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navyDark,
                         ),
                       ),
                     ],
                   ),
-                ],
+                ),
+              )
+              .toList(),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 14, right: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(flag, style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 6),
+                Text(
+                  countryCode,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: AppColors.navyMuted,
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  width: 1,
+                  height: 22,
+                  color: const Color(0xFFCBD5E1),
+                ),
+                const SizedBox(width: 6),
+              ],
+            ),
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.1),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.6),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.2),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.5),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactSocialIconBtn extends StatelessWidget {
+  final Widget child;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _CompactSocialIconBtn({
+    required this.child,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Container(
+        width: 56,
+        height: 56,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: AppColors.softCardShadow,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(16),
+            child: Center(child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GoogleGIcon extends StatelessWidget {
+  const _GoogleGIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 26,
+      height: 26,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: SweepGradient(
+          colors: [
+            Color(0xFFEA4335),
+            Color(0xFFFBBC05),
+            Color(0xFF34A853),
+            Color(0xFF4285F4),
+            Color(0xFFEA4335),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Container(
+          width: 18,
+          height: 18,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+          ),
+          child: const Center(
+            child: Text(
+              'G',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF4285F4),
+                height: 1.0,
               ),
             ),
           ),
@@ -625,53 +1159,266 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 }
 
-class _AuthOptionPill extends StatelessWidget {
-  final Widget leading;
+class _PillArrowButton extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
+  final bool isLoading;
+  final VoidCallback onPressed;
 
-  const _AuthOptionPill({
-    required this.leading,
+  const _PillArrowButton({
     required this.label,
-    required this.onTap,
+    required this.isLoading,
+    required this.onPressed,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        width: double.infinity,
-        height: 46,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.borderBlueGrey),
-          boxShadow: AppColors.softCardShadow,
+    return Container(
+      width: double.infinity,
+      height: 58,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [AppColors.primaryBlue, AppColors.primaryBlueDark],
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            leading,
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navyDark,
-                ),
-              ),
-            ),
-          ],
+        borderRadius: BorderRadius.circular(29),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryBlue.withValues(alpha: 0.30),
+            blurRadius: 16,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: isLoading ? null : onPressed,
+          borderRadius: BorderRadius.circular(29),
+          child: Center(
+            child: isLoading
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: Colors.white,
+                    ),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );
   }
+}
+
+class _TopLeftWavePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outerPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFFBFDBFE), Color(0xFFEFF6FF)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
+    final outerPath = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..cubicTo(
+        size.width * 0.78,
+        size.height * 0.14,
+        size.width * 0.56,
+        size.height * 0.44,
+        size.width * 0.34,
+        size.height * 0.62,
+      )
+      ..cubicTo(
+        size.width * 0.18,
+        size.height * 0.75,
+        size.width * 0.06,
+        size.height * 0.88,
+        0,
+        size.height,
+      )
+      ..close();
+    canvas.drawPath(outerPath, outerPaint);
+
+    final innerPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF1E78F0), Color(0xFF60A5FA)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width * 0.7, size.height * 0.7));
+
+    final innerPath = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width * 0.68, 0)
+      ..cubicTo(
+        size.width * 0.46,
+        size.height * 0.24,
+        size.width * 0.28,
+        size.height * 0.46,
+        0,
+        size.height * 0.66,
+      )
+      ..close();
+    canvas.drawPath(innerPath, innerPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _HighwayFooterPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Soft sky mist behind skyline
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x00FFFFFF), Color(0xFFF0F7FF), Color(0xFFE0EEFF)],
+        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+    );
+
+    // Distant city skyline silhouette in soft pale blue
+    final skylinePaint = Paint()..color = const Color(0xFFD6E6FB);
+    final buildings = [
+      Rect.fromLTWH(w * 0.25, h * 0.34, 12, h * 0.34),
+      Rect.fromLTWH(w * 0.29, h * 0.24, 16, h * 0.44),
+      Rect.fromLTWH(w * 0.34, h * 0.30, 12, h * 0.38),
+      Rect.fromLTWH(w * 0.38, h * 0.19, 18, h * 0.49),
+      Rect.fromLTWH(w * 0.44, h * 0.27, 14, h * 0.41),
+      Rect.fromLTWH(w * 0.49, h * 0.15, 20, h * 0.53),
+      Rect.fromLTWH(w * 0.55, h * 0.25, 16, h * 0.43),
+      Rect.fromLTWH(w * 0.60, h * 0.18, 18, h * 0.50),
+      Rect.fromLTWH(w * 0.66, h * 0.28, 14, h * 0.40),
+      Rect.fromLTWH(w * 0.71, h * 0.22, 16, h * 0.46),
+    ];
+    for (final b in buildings) {
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(b, topLeft: const Radius.circular(2), topRight: const Radius.circular(2)),
+        skylinePaint,
+      );
+    }
+
+    // Soft rolling hills behind the S-curve road
+    final hillLeft = Path()
+      ..moveTo(0, h * 0.52)
+      ..quadraticBezierTo(w * 0.20, h * 0.42, w * 0.52, h * 0.56)
+      ..lineTo(w * 0.52, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(hillLeft, Paint()..color = const Color(0xFFBFDBFE).withValues(alpha: 0.65));
+
+    final hillRight = Path()
+      ..moveTo(w * 0.42, h * 0.58)
+      ..quadraticBezierTo(w * 0.78, h * 0.30, w, h * 0.34)
+      ..lineTo(w, h)
+      ..lineTo(w * 0.42, h)
+      ..close();
+    canvas.drawPath(hillRight, Paint()..color = const Color(0xFF93C5FD).withValues(alpha: 0.48));
+
+    // Lush Soft Blue tree/bush clusters on left & right banks
+    final bushLight = Paint()..color = const Color(0xFF60A5FA).withValues(alpha: 0.85);
+    final bushMid = Paint()..color = const Color(0xFF2563EB).withValues(alpha: 0.88);
+    final bushDark = Paint()..color = const Color(0xFF1E40AF).withValues(alpha: 0.90);
+
+    for (final puff in [
+      (Offset(w * 0.03, h * 0.56), 20.0, bushMid),
+      (Offset(w * 0.09, h * 0.51), 24.0, bushLight),
+      (Offset(w * 0.16, h * 0.55), 18.0, bushMid),
+      (Offset(w * 0.22, h * 0.59), 13.0, bushDark),
+      (Offset(w * 0.07, h * 0.58), 16.0, bushDark),
+      (Offset(w * 0.80, h * 0.52), 14.0, bushMid),
+      (Offset(w * 0.86, h * 0.46), 20.0, bushLight),
+      (Offset(w * 0.93, h * 0.42), 25.0, bushMid),
+      (Offset(w * 0.99, h * 0.46), 22.0, bushDark),
+      (Offset(w * 0.90, h * 0.51), 16.0, bushDark),
+    ]) {
+      canvas.drawCircle(puff.$1, puff.$2, puff.$3);
+    }
+
+    // Sweeping S-curve highway in Deep Navy / Slate Blue matching reference
+    final roadPath = Path()
+      ..moveTo(0, h * 0.78)
+      ..cubicTo(w * 0.34, h * 0.74, w * 0.62, h * 0.66, w * 0.54, h * 0.56)
+      ..lineTo(w * 0.61, h * 0.56)
+      ..cubicTo(w * 0.76, h * 0.64, w * 0.98, h * 0.74, w * 0.94, h)
+      ..lineTo(0, h)
+      ..close();
+
+    final roadPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFF284B78), Color(0xFF0F223D)],
+      ).createShader(Rect.fromLTWH(0, h * 0.56, w, h * 0.44));
+    canvas.drawPath(roadPath, roadPaint);
+
+    // Crisp white shoulder lines
+    final edgePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.92)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4;
+
+    final leftEdge = Path()
+      ..moveTo(0, h * 0.78)
+      ..cubicTo(w * 0.34, h * 0.74, w * 0.62, h * 0.66, w * 0.54, h * 0.56);
+    canvas.drawPath(leftEdge, edgePaint);
+
+    final rightEdge = Path()
+      ..moveTo(w * 0.61, h * 0.56)
+      ..cubicTo(w * 0.76, h * 0.64, w * 0.94, h * 0.74, w * 0.85, h);
+    canvas.drawPath(rightEdge, edgePaint);
+
+    // Dashed center lane markers following the S-curve
+    final dashPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.94)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.8
+      ..strokeCap = StrokeCap.round;
+    final centerCurve = Path()
+      ..moveTo(w * 0.30, h)
+      ..cubicTo(w * 0.54, h * 0.83, w * 0.70, h * 0.67, w * 0.57, h * 0.56);
+    for (final metric in centerCurve.computeMetrics()) {
+      double dist = 10;
+      while (dist < metric.length - 8) {
+        final seg = metric.extractPath(dist, dist + 15);
+        canvas.drawPath(seg, dashPaint);
+        dist += 28;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// 03 - Forgot Password Screen

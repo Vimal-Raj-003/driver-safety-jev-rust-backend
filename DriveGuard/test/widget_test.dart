@@ -24,11 +24,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Welcome Back!'), findsOneWidget);
 
-    // Tap Send OTP -> Verify OTP & Sign In and verify Home Dashboard loads
+    // Enter Phone Number -> Send OTP -> Verify & Sign In and verify Home Dashboard loads
+    await tester.enterText(find.byType(TextFormField).first, '98765 43210');
     await tester.tap(find.text('Send OTP'));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.text('Verify OTP & Sign In'));
+    await tester.tap(find.text('Verify & Sign In'));
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Hello, Ranjith'), findsOneWidget);

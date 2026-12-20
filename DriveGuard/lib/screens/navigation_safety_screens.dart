@@ -5,7 +5,15 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
-/// Turn-by-Turn Navigation Screen (Exact match to Image 1 Screen #7)
+enum _MapFlowStage {
+  search,
+  pinConfirm,
+  routeSelect,
+  navigating,
+  arrived,
+}
+
+/// Complete 5-Stage Map & Turn-by-Turn Navigation Screen
 class NavigationRouteScreen extends StatefulWidget {
   final DriveSafeState appState;
   final VoidCallback onBack;
@@ -23,42 +31,47 @@ class NavigationRouteScreen extends StatefulWidget {
 }
 
 class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
-  int _selectedRouteIdx = 0;
-  String? _customDest;
-  String _customKm = '8.4 km';
-  String _customEta = '16 min';
-  String _customEtaTime = '10:28 AM';
-  String _customTurn = 'Continue Straight';
-  String _customDist = 'in 750 m';
+  _MapFlowStage _stage = _MapFlowStage.search;
+  int _selectedWayIdx = 0; // 0 = Fastest Route, 1 = Safest Route
+  Offset _pinPos = const Offset(0.62, 0.38);
 
-  static const _routes = [
-    (
-      turn: 'Turn Right',
-      distance: 'in 500 m',
-      etaMin: '12 min',
-      totalKm: '5.8 km',
-      etaTime: '10:24 AM',
-      dest: 'OMR Tech Corridor',
-    ),
-    (
-      turn: 'Keep Left onto Highway',
-      distance: 'in 1.4 km',
-      etaMin: '4 min',
-      totalKm: '1.4 km',
-      etaTime: '10:16 AM',
-      dest: 'Highway Rest & Coffee Plaza',
-    ),
-  ];
+  String _destName = 'OMR Tech Corridor';
+  String _baseKm = '5.8';
+  int _baseMin = 12;
+  String _turnInstruction = 'Turn Right';
+  String _turnDistance = 'in 500 m';
 
   static const _presets = [
-    (name: 'OMR Tech Corridor', km: '5.8 km', eta: '12 min', etaTime: '10:24 AM', turn: 'Turn Right'),
-    (name: 'Chennai Airport (MAA)', km: '14.2 km', eta: '24 min', etaTime: '10:36 AM', turn: 'Merge onto GST Rd'),
-    (name: 'Anna Nagar West', km: '9.6 km', eta: '19 min', etaTime: '10:31 AM', turn: 'Keep Left at Flyover'),
-    (name: 'Highway Rest & Coffee Plaza', km: '1.4 km', eta: '4 min', etaTime: '10:16 AM', turn: 'Keep Left onto Highway'),
+    (name: 'OMR Tech Corridor', km: '5.8', min: 12, turn: 'Turn Right', dist: 'in 500 m'),
+    (name: 'Chennai Airport (MAA)', km: '14.2', min: 24, turn: 'Merge onto GST Rd', dist: 'in 1.2 km'),
+    (name: 'Anna Nagar West', km: '9.6', min: 19, turn: 'Keep Left at Flyover', dist: 'in 600 m'),
+    (name: 'Highway Rest & Coffee Plaza', km: '1.4', min: 4, turn: 'Keep Left onto Highway', dist: 'in 350 m'),
+    (name: 'Apollo Hospital', km: '4.1', min: 9, turn: 'Turn Left at Signal', dist: 'in 400 m'),
   ];
 
+  void _selectDestination({
+    required String name,
+    String km = '8.4',
+    int min = 16,
+    String turn = 'Continue Straight',
+    String dist = 'in 750 m',
+  }) {
+    setState(() {
+      _destName = name;
+      _baseKm = km;
+      _baseMin = min;
+      _turnInstruction = turn;
+      _turnDistance = dist;
+      _pinPos = const Offset(0.64, 0.36);
+      _selectedWayIdx = 0;
+      _stage = _MapFlowStage.pinConfirm;
+    });
+  }
+
   void _openDestinationSheet() {
-    final destCtrl = TextEditingController(text: _customDest ?? '');
+    final destCtrl = TextEditingController(
+      text: _stage == _MapFlowStage.search ? '' : _destName,
+    );
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -122,8 +135,16 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
               TextField(
                 controller: destCtrl,
                 autofocus: true,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (val) {
+                  final text = val.trim();
+                  if (text.isNotEmpty) {
+                    Navigator.pop(ctx);
+                    _selectDestination(name: text);
+                  }
+                },
                 decoration: InputDecoration(
-                  hintText: 'Enter destination (e.g. Airport, Office, Mall)',
+                  hintText: 'Type destination (e.g. Marina Beach, Mall)',
                   prefixIcon: const Icon(Icons.place_rounded, color: AppColors.dangerRed),
                   filled: true,
                   fillColor: Colors.white,
@@ -135,7 +156,7 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Quick Destinations',
+                'Suggested Places',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -151,36 +172,26 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                     avatar: const Icon(Icons.near_me_rounded, size: 15, color: AppColors.primaryBlue),
                     label: Text(p.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                     onPressed: () {
-                      setState(() {
-                        _customDest = p.name;
-                        _customKm = p.km;
-                        _customEta = p.eta;
-                        _customEtaTime = p.etaTime;
-                        _customTurn = p.turn;
-                        _customDist = 'in 600 m';
-                      });
                       Navigator.pop(ctx);
+                      _selectDestination(
+                        name: p.name,
+                        km: p.km,
+                        min: p.min,
+                        turn: p.turn,
+                        dist: p.dist,
+                      );
                     },
                   );
                 }).toList(),
               ),
               const SizedBox(height: 16),
               PrimaryGradientButton(
-                label: 'Start Navigation',
-                icon: Icons.navigation_rounded,
+                label: 'Show on Map',
+                icon: Icons.pin_drop_rounded,
                 onPressed: () {
                   final text = destCtrl.text.trim();
-                  if (text.isNotEmpty) {
-                    setState(() {
-                      _customDest = text;
-                      _customKm = '8.4 km';
-                      _customEta = '16 min';
-                      _customEtaTime = '10:28 AM';
-                      _customTurn = 'Continue Straight';
-                      _customDist = 'in 750 m';
-                    });
-                  }
                   Navigator.pop(ctx);
+                  _selectDestination(name: text.isEmpty ? 'OMR Tech Corridor' : text);
                 },
               ),
             ],
@@ -190,341 +201,652 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
     );
   }
 
+  void _updatePinFromTap(Offset localPos, Size mapSize) {
+    if (_stage != _MapFlowStage.pinConfirm) return;
+    setState(() {
+      _pinPos = Offset(
+        (localPos.dx / mapSize.width).clamp(0.15, 0.85),
+        (localPos.dy / mapSize.height).clamp(0.22, 0.62),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final preset = _routes[_selectedRouteIdx];
-    final route = _customDest == null
-        ? preset
-        : (
-            turn: _customTurn,
-            distance: _customDist,
-            etaMin: _customEta,
-            totalKm: _customKm,
-            etaTime: _customEtaTime,
-            dest: _customDest!,
-          );
+    final way1Km = _baseKm;
+    final way1Min = '$_baseMin min';
+    final way2Km = (double.tryParse(_baseKm) != null
+            ? (double.parse(_baseKm) + 0.7).toStringAsFixed(1)
+            : '6.5');
+    final way2Min = '${_baseMin + 3} min';
+
+    final activeKm = _selectedWayIdx == 0 ? way1Km : way2Km;
+    final activeMin = _selectedWayIdx == 0 ? way1Min : way2Min;
 
     return ListenableBuilder(
       listenable: widget.appState,
       builder: (context, _) {
         return Scaffold(
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              // 3D Perspective Simulated Map Canvas matching Image 1 Screen #7
-              CustomPaint(
-                painter: _NavigationMapPainter(),
-              ),
-              SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-                  child: Column(
-                    children: [
-                      // Header: <- Navigation [Settings Gear]
-                      Row(
-                        children: [
-                          InkWell(
-                            onTap: widget.onBack,
-                            borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.92),
-                                shape: BoxShape.circle,
-                                boxShadow: AppColors.softCardShadow,
-                              ),
-                              child: const Icon(Icons.arrow_back_rounded, size: 20),
-                            ),
-                          ),
-                          const Expanded(
-                            child: Text(
-                              'Navigation',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.navyDark,
-                              ),
-                            ),
-                          ),
-                          InkWell(
-                            onTap: widget.onOpenSettings,
-                            borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.92),
-                                shape: BoxShape.circle,
-                                boxShadow: AppColors.softCardShadow,
-                              ),
-                              child: const Icon(Icons.settings_rounded, size: 20),
-                            ),
-                          ),
-                        ],
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final mapSize = Size(constraints.maxWidth, constraints.maxHeight);
+              return GestureDetector(
+                onTapDown: (d) => _updatePinFromTap(d.localPosition, mapSize),
+                onPanUpdate: (d) => _updatePinFromTap(d.localPosition, mapSize),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Interactive Google-Map-Style Canvas
+                    CustomPaint(
+                      painter: _NavigationMapPainter(
+                        showTwoWays: _stage == _MapFlowStage.routeSelect,
+                        selectedWayIdx: _selectedWayIdx,
+                        showRoute: _stage == _MapFlowStage.routeSelect ||
+                            _stage == _MapFlowStage.navigating ||
+                            _stage == _MapFlowStage.arrived,
+                        pinNormalized: _pinPos,
+                        showPin: _stage != _MapFlowStage.search,
                       ),
-                      const SizedBox(height: 12),
-
-                      // "Where to?" Destination Search Bar
-                      InkWell(
-                        onTap: _openDestinationSheet,
-                        borderRadius: BorderRadius.circular(18),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.96),
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: AppColors.softCardShadow,
-                            border: Border.all(color: AppColors.borderBlueGrey),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.search_rounded, size: 20, color: AppColors.primaryBlue),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Where to? • ${route.dest}',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.navyDark,
-                                  ),
-                                ),
-                              ),
-                              const Text(
-                                'Change',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primaryBlue,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Dark Navy Turn Instruction Banner matching Image 1 Screen #7
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF172B4D), Color(0xFF2B4368)],
-                          ),
-                          borderRadius: BorderRadius.circular(22),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.navyDark.withValues(alpha: 0.25),
-                              blurRadius: 18,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
-                        ),
-                        child: Row(
+                    ),
+                    SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                        child: Column(
                           children: [
-                            Container(
-                              width: 46,
-                              height: 46,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Icon(
-                                _selectedRouteIdx == 0
-                                    ? Icons.turn_right_rounded
-                                    : Icons.turn_slight_left_rounded,
-                                color: Colors.white,
-                                size: 30,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    route.turn,
+                            // Top Bar: Back + Title + (Audio / Settings)
+                            Row(
+                              children: [
+                                InkWell(
+                                  onTap: widget.onBack,
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.94),
+                                      shape: BoxShape.circle,
+                                      boxShadow: AppColors.softCardShadow,
+                                    ),
+                                    child: const Icon(Icons.arrow_back_rounded, size: 20),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    _stage == _MapFlowStage.pinConfirm
+                                        ? 'Confirm Destination Pin'
+                                        : _stage == _MapFlowStage.routeSelect
+                                            ? 'Choose Route'
+                                            : 'Navigation',
+                                    textAlign: TextAlign.center,
                                     style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 19,
+                                      fontSize: 18,
                                       fontWeight: FontWeight.w800,
+                                      color: AppColors.navyDark,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${route.distance} • Towards ${route.dest}',
-                                    style: const TextStyle(
-                                      color: Color(0xFFCBD5E1),
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
+                                ),
+                                if (_stage == _MapFlowStage.navigating) ...[
+                                  InkWell(
+                                    onTap: () => widget.appState
+                                        .setVoiceGuidance(!widget.appState.voiceGuidanceEnabled),
+                                    child: Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.94),
+                                        shape: BoxShape.circle,
+                                        boxShadow: AppColors.softCardShadow,
+                                      ),
+                                      child: Icon(
+                                        widget.appState.voiceGuidanceEnabled
+                                            ? Icons.volume_up_rounded
+                                            : Icons.volume_off_rounded,
+                                        color: AppColors.primaryBlue,
+                                        size: 20,
+                                      ),
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                 ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Floating Map Controls (Destination Switch + Voice Audio + Compass)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              ChoiceChip(
-                                label: const Text('Office Route'),
-                                selected: _customDest == null && _selectedRouteIdx == 0,
-                                onSelected: (_) => setState(() {
-                                  _customDest = null;
-                                  _selectedRouteIdx = 0;
-                                }),
-                              ),
-                              ChoiceChip(
-                                label: const Text('Nearest Rest Stop'),
-                                selected: _customDest == null && _selectedRouteIdx == 1,
-                                onSelected: (_) => setState(() {
-                                  _customDest = null;
-                                  _selectedRouteIdx = 1;
-                                }),
-                              ),
-                            ],
-                          ),
-                          Column(
-                            children: [
-                              InkWell(
-                                onTap: () => widget.appState
-                                    .setVoiceGuidance(!widget.appState.voiceGuidanceEnabled),
-                                child: Container(
-                                  width: 42,
-                                  height: 42,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                    boxShadow: AppColors.softCardShadow,
+                                InkWell(
+                                  onTap: widget.onOpenSettings,
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.94),
+                                      shape: BoxShape.circle,
+                                      boxShadow: AppColors.softCardShadow,
+                                    ),
+                                    child: const Icon(Icons.settings_rounded, size: 20),
                                   ),
-                                  child: Icon(
-                                    widget.appState.voiceGuidanceEnabled
-                                        ? Icons.volume_up_rounded
-                                        : Icons.volume_off_rounded,
-                                    color: AppColors.primaryBlue,
-                                    size: 20,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+
+                            // Stage 1: "Where to?" Search Bar (hidden once destination selected)
+                            if (_stage == _MapFlowStage.search)
+                              InkWell(
+                                onTap: _openDestinationSheet,
+                                borderRadius: BorderRadius.circular(18),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.96),
+                                    borderRadius: BorderRadius.circular(18),
+                                    boxShadow: AppColors.softCardShadow,
+                                    border: Border.all(color: AppColors.borderBlueGrey),
+                                  ),
+                                  child: const Row(
+                                    children: [
+                                      Icon(Icons.search_rounded, size: 21, color: AppColors.primaryBlue),
+                                      SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          'Where to? • Search destination',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.navyMuted,
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(Icons.mic_none_rounded, size: 20, color: AppColors.navyMuted),
+                                    ],
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 8),
+
+                            // Stage 4: Dark Navy Turn-by-Turn Banner during active navigation
+                            if (_stage == _MapFlowStage.navigating)
                               Container(
-                                width: 42,
-                                height: 42,
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
+                                  gradient: const LinearGradient(
+                                    colors: [Color(0xFF172B4D), Color(0xFF2B4368)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(22),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.navyDark.withValues(alpha: 0.25),
+                                      blurRadius: 18,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 46,
+                                      height: 46,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Icon(
+                                        _selectedWayIdx == 0
+                                            ? Icons.turn_right_rounded
+                                            : Icons.turn_slight_left_rounded,
+                                        color: Colors.white,
+                                        size: 30,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _turnInstruction,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 18.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '$_turnDistance • Towards $_destName',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Color(0xFFCBD5E1),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                            const Spacer(),
+
+                            // Blue Navigation Arrow Puck (shown during Navigating)
+                            if (_stage == _MapFlowStage.navigating) ...[
+                              Container(
+                                width: 56,
+                                height: 56,
+                                decoration: BoxDecoration(
+                                  gradient: AppColors.primaryButtonGradient,
                                   shape: BoxShape.circle,
-                                  boxShadow: AppColors.softCardShadow,
+                                  border: Border.all(color: Colors.white, width: 3.5),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.primaryBlue.withValues(alpha: 0.4),
+                                      blurRadius: 18,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
                                 ),
                                 child: const Icon(
-                                  Icons.explore_rounded,
-                                  color: AppColors.dangerRed,
-                                  size: 22,
+                                  Icons.navigation_rounded,
+                                  color: Colors.white,
+                                  size: 27,
                                 ),
                               ),
+                              const SizedBox(height: 16),
                             ],
-                          ),
-                        ],
-                      ),
 
-                      const Spacer(),
+                            // Stage-specific Bottom Sheet Card
+                            if (_stage == _MapFlowStage.search)
+                              GlassCard(
+                                padding: const EdgeInsets.all(16),
+                                borderRadius: 24,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Text(
+                                      'Quick Destinations',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.navyDark,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: _presets.take(4).map((p) {
+                                        return ActionChip(
+                                          avatar: const Icon(
+                                            Icons.place_rounded,
+                                            size: 16,
+                                            color: AppColors.primaryBlue,
+                                          ),
+                                          label: Text(
+                                            p.name,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          onPressed: () => _selectDestination(
+                                            name: p.name,
+                                            km: p.km,
+                                            min: p.min,
+                                            turn: p.turn,
+                                            dist: p.dist,
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+                                  ],
+                                ),
+                              ),
 
-                      // Blue Navigation Arrow Puck matching Image 1 Screen #7
-                      Container(
-                        width: 58,
-                        height: 58,
-                        decoration: BoxDecoration(
-                          gradient: AppColors.primaryButtonGradient,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 3.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primaryBlue.withValues(alpha: 0.4),
-                              blurRadius: 18,
-                              offset: const Offset(0, 6),
-                            ),
+                            if (_stage == _MapFlowStage.pinConfirm)
+                              GlassCard(
+                                padding: const EdgeInsets.all(18),
+                                borderRadius: 24,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(9),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFEE2E2),
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: const Icon(
+                                            Icons.place_rounded,
+                                            color: AppColors.dangerRed,
+                                            size: 22,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                _destName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppColors.navyDark,
+                                                ),
+                                              ),
+                                              const Text(
+                                                'Tap or drag on the map to adjust pin',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: AppColors.textSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 2,
+                                          child: SizedBox(
+                                            height: 48,
+                                            child: OutlinedButton(
+                                              onPressed: _openDestinationSheet,
+                                              style: OutlinedButton.styleFrom(
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(24),
+                                                ),
+                                                side: const BorderSide(color: AppColors.borderBlueGrey),
+                                              ),
+                                              child: const Text(
+                                                'Change',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.navyDark,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          flex: 3,
+                                          child: PrimaryGradientButton(
+                                            label: 'Confirm Pin (OK)',
+                                            height: 48,
+                                            onPressed: () => setState(
+                                              () => _stage = _MapFlowStage.routeSelect,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                            if (_stage == _MapFlowStage.routeSelect)
+                              GlassCard(
+                                padding: const EdgeInsets.all(16),
+                                borderRadius: 24,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Select Route to $_destName',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.navyDark,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: _RouteWayOptionCard(
+                                            title: 'Way 1 • Fastest',
+                                            eta: way1Min,
+                                            detail: '$way1Km km • Main Rd',
+                                            accentColor: AppColors.primaryBlue,
+                                            isSelected: _selectedWayIdx == 0,
+                                            onTap: () => setState(() => _selectedWayIdx = 0),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: _RouteWayOptionCard(
+                                            title: 'Way 2 • Safest',
+                                            eta: way2Min,
+                                            detail: '$way2Km km • Low Traffic',
+                                            accentColor: AppColors.safeGreen,
+                                            isSelected: _selectedWayIdx == 1,
+                                            onTap: () => setState(() => _selectedWayIdx = 1),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 14),
+                                    PrimaryGradientButton(
+                                      label: 'Start Navigation',
+                                      icon: Icons.navigation_rounded,
+                                      height: 48,
+                                      onPressed: () => setState(
+                                        () => _stage = _MapFlowStage.navigating,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                            if (_stage == _MapFlowStage.navigating)
+                              GlassCard(
+                                padding: const EdgeInsets.all(16),
+                                borderRadius: 24,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // Row 1: Remaining Time/Distance + ETA Time
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              activeMin,
+                                              style: const TextStyle(
+                                                fontSize: 22,
+                                                fontWeight: FontWeight.w900,
+                                                color: AppColors.navyDark,
+                                              ),
+                                            ),
+                                            Text(
+                                              '$activeKm km • Live GPS',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                color: AppColors.textSecondary,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const Column(
+                                          crossAxisAlignment: CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              '10:42 AM',
+                                              style: TextStyle(
+                                                fontSize: 19,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.navyDark,
+                                              ),
+                                            ),
+                                            Text(
+                                              'ETA',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                color: AppColors.textSecondary,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    const Divider(height: 1, color: AppColors.borderBlueGrey),
+                                    const SizedBox(height: 12),
+                                    // Row 2: 3 Balanced Action Buttons (Zero Overflow)
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: SizedBox(
+                                            height: 42,
+                                            child: OutlinedButton.icon(
+                                              onPressed: () {
+                                                setState(() {
+                                                  _destName = 'Highway Rest & Coffee Plaza';
+                                                  _turnInstruction = 'Stop Added Ahead';
+                                                  _turnDistance = 'in 400 m';
+                                                });
+                                              },
+                                              icon: const Icon(Icons.add_rounded, size: 16),
+                                              label: const Text(
+                                                'Add Stop',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                                foregroundColor: AppColors.navyDark,
+                                                side: const BorderSide(color: AppColors.borderBlueGrey),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(21),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: SizedBox(
+                                            height: 42,
+                                            child: OutlinedButton.icon(
+                                              onPressed: () => setState(
+                                                () => _stage = _MapFlowStage.routeSelect,
+                                              ),
+                                              icon: const Icon(Icons.alt_route_rounded, size: 16),
+                                              label: const Text(
+                                                'Routes',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                                foregroundColor: AppColors.navyDark,
+                                                side: const BorderSide(color: AppColors.borderBlueGrey),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(21),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: SizedBox(
+                                            height: 42,
+                                            child: ElevatedButton(
+                                              onPressed: () => setState(
+                                                () => _stage = _MapFlowStage.arrived,
+                                              ),
+                                              style: ElevatedButton.styleFrom(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                                backgroundColor: AppColors.dangerRed,
+                                                foregroundColor: Colors.white,
+                                                elevation: 0,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(21),
+                                                ),
+                                              ),
+                                              child: const Text(
+                                                'End Trip',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                            if (_stage == _MapFlowStage.arrived)
+                              GlassCard(
+                                padding: const EdgeInsets.all(20),
+                                borderRadius: 24,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.check_circle_rounded,
+                                      color: AppColors.safeGreen,
+                                      size: 46,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Arrived at $_destName!',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.navyDark,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '$activeKm km covered in $activeMin • Safety Score 96%',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.textSecondary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    PrimaryGradientButton(
+                                      label: 'Done',
+                                      height: 48,
+                                      onPressed: () => setState(() => _stage = _MapFlowStage.search),
+                                    ),
+                                  ],
+                                ),
+                              ),
                           ],
                         ),
-                        child: const Icon(
-                          Icons.navigation_rounded,
-                          color: Colors.white,
-                          size: 28,
-                        ),
                       ),
-                      const SizedBox(height: 18),
-
-                      // White Bottom ETA Sheet (12 min / 5.8 km | 10:24 AM ETA)
-                      GlassCard(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                        borderRadius: 24,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  route.etaMin,
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w900,
-                                    color: AppColors.navyDark,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${route.totalKm} • ${widget.appState.isDriving ? "Eye Shield Active in Background" : "Live GPS Ready"}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.textSecondary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  route.etaTime,
-                                  style: const TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.navyDark,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                const Text(
-                                  'ETA',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.textSecondary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              );
+            },
           ),
         );
       },
@@ -532,7 +854,90 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   }
 }
 
+class _RouteWayOptionCard extends StatelessWidget {
+  final String title;
+  final String eta;
+  final String detail;
+  final Color accentColor;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _RouteWayOptionCard({
+    required this.title,
+    required this.eta,
+    required this.detail,
+    required this.accentColor,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected ? accentColor.withValues(alpha: 0.1) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? accentColor : AppColors.borderBlueGrey,
+            width: isSelected ? 1.8 : 1.1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: accentColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              eta,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w900,
+                color: AppColors.navyDark,
+              ),
+            ),
+            Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _NavigationMapPainter extends CustomPainter {
+  final bool showTwoWays;
+  final int selectedWayIdx;
+  final bool showRoute;
+  final Offset pinNormalized;
+  final bool showPin;
+
+  _NavigationMapPainter({
+    this.showTwoWays = false,
+    this.selectedWayIdx = 0,
+    this.showRoute = true,
+    this.pinNormalized = const Offset(0.64, 0.36),
+    this.showPin = false,
+  });
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
@@ -549,7 +954,7 @@ class _NavigationMapPainter extends CustomPainter {
         ).createShader(Rect.fromLTWH(0, 0, w, h)),
     );
 
-    // Green park zones on left/right horizon
+    // Green park zones
     final parkPaint = Paint()..color = const Color(0xFFC5EAC8);
     canvas.drawOval(
       Rect.fromCenter(center: Offset(w * 0.1, h * 0.43), width: w * 0.55, height: 120),
@@ -571,16 +976,16 @@ class _NavigationMapPainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(12)), blockPaint);
     }
 
-    // Perspective Highway Road Trapezoid
+    // Perspective Highway Road
     final roadPath = Path()
-      ..moveTo(w * 0.44, h * 0.36)
-      ..lineTo(w * 0.58, h * 0.36)
+      ..moveTo(w * 0.44, h * 0.30)
+      ..lineTo(w * 0.58, h * 0.30)
       ..lineTo(w * 0.78, h)
       ..lineTo(w * 0.22, h)
       ..close();
     canvas.drawPath(roadPath, Paint()..color = const Color(0xFFCBD5E1));
 
-    // Side cross-road turning right ahead
+    // Side cross-road
     final turnRoad = Path()
       ..moveTo(w * 0.50, h * 0.45)
       ..quadraticBezierTo(w * 0.68, h * 0.44, w, h * 0.40)
@@ -589,33 +994,84 @@ class _NavigationMapPainter extends CustomPainter {
       ..close();
     canvas.drawPath(turnRoad, Paint()..color = const Color(0xFFCBD5E1));
 
-    // Glowing Blue Navigation Route Line turning right ahead
-    final routePath = Path()
-      ..moveTo(w * 0.50, h * 0.85)
-      ..lineTo(w * 0.50, h * 0.51)
-      ..quadraticBezierTo(w * 0.51, h * 0.46, w * 0.64, h * 0.45)
-      ..lineTo(w * 0.94, h * 0.42);
+    final pinPt = Offset(w * pinNormalized.dx, h * pinNormalized.dy);
 
-    canvas.drawPath(
-      routePath,
-      Paint()
-        ..color = AppColors.primaryBlue.withValues(alpha: 0.25)
-        ..strokeWidth = 18
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawPath(
-      routePath,
-      Paint()
-        ..color = const Color(0xFF1D84F5)
-        ..strokeWidth = 9
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round,
-    );
+    if (showRoute) {
+      // Way 1 (Fastest - Blue)
+      final way1Path = Path()
+        ..moveTo(w * 0.50, h * 0.78)
+        ..lineTo(w * 0.50, h * 0.50)
+        ..quadraticBezierTo(w * 0.51, h * 0.43, pinPt.dx, pinPt.dy);
+
+      // Way 2 (Safest - Green Bypass)
+      final way2Path = Path()
+        ..moveTo(w * 0.50, h * 0.78)
+        ..quadraticBezierTo(w * 0.26, h * 0.60, w * 0.34, h * 0.42)
+        ..quadraticBezierTo(w * 0.42, h * 0.32, pinPt.dx, pinPt.dy);
+
+      if (showTwoWays || selectedWayIdx == 1) {
+        final isActive = selectedWayIdx == 1;
+        canvas.drawPath(
+          way2Path,
+          Paint()
+            ..color = (isActive ? AppColors.safeGreen : const Color(0xFF94A3B8))
+                .withValues(alpha: isActive ? 0.92 : 0.65)
+            ..strokeWidth = isActive ? 8 : 5
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+
+      if (showTwoWays || selectedWayIdx == 0) {
+        final isActive = selectedWayIdx == 0;
+        if (isActive) {
+          canvas.drawPath(
+            way1Path,
+            Paint()
+              ..color = AppColors.primaryBlue.withValues(alpha: 0.25)
+              ..strokeWidth = 16
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round,
+          );
+        }
+        canvas.drawPath(
+          way1Path,
+          Paint()
+            ..color = isActive ? const Color(0xFF1D84F5) : const Color(0xFF94A3B8)
+            ..strokeWidth = isActive ? 8 : 5
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+
+    // Destination Red Drop Pin
+    if (showPin) {
+      canvas.drawCircle(
+        pinPt.translate(0, 14),
+        10,
+        Paint()..color = Colors.black.withValues(alpha: 0.16),
+      );
+      canvas.drawCircle(
+        pinPt,
+        14,
+        Paint()..color = AppColors.dangerRed,
+      );
+      canvas.drawCircle(
+        pinPt,
+        6,
+        Paint()..color = Colors.white,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _NavigationMapPainter oldDelegate) =>
+      oldDelegate.showTwoWays != showTwoWays ||
+      oldDelegate.selectedWayIdx != selectedWayIdx ||
+      oldDelegate.showRoute != showRoute ||
+      oldDelegate.pinNormalized != pinNormalized ||
+      oldDelegate.showPin != showPin;
 }
 
 /// Safety Center Screen / Tab (Exact match to Image 1 Screen #9!)

@@ -9,6 +9,7 @@ class HomeTabScreen extends StatelessWidget {
   final DriveSafeState appState;
   final VoidCallback onOpenDrivingDashboard;
   final VoidCallback onOpenNavigation;
+  final VoidCallback onOpenFaceSetup;
   final VoidCallback onOpenEmergencyContacts;
   final VoidCallback onTriggerEmergencySos;
   final VoidCallback onOpenTrips;
@@ -20,6 +21,7 @@ class HomeTabScreen extends StatelessWidget {
     required this.appState,
     required this.onOpenDrivingDashboard,
     required this.onOpenNavigation,
+    required this.onOpenFaceSetup,
     required this.onOpenEmergencyContacts,
     required this.onTriggerEmergencySos,
     required this.onOpenTrips,
@@ -406,18 +408,77 @@ class HomeTabScreen extends StatelessWidget {
             height: 52,
             onPressed: onOpenDrivingDashboard,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // 3 Unique Feature Tiles: Navigation Route | Emergency Contacts | App Settings
+          // Tappable Map Preview Card ("Where to? • Open Map")
+          GlassCard(
+            onTap: onOpenNavigation,
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFD9EEFF), Color(0xFFBAE6FD)],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: const Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(Icons.map_rounded, color: AppColors.primaryBlue, size: 26),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Icon(Icons.place_rounded, color: AppColors.dangerRed, size: 14),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Where are you going?',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Tap map to search destination & select route',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.arrow_forward_ios_rounded, size: 16, color: AppColors.primaryBlue),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 3 Unique Feature Tiles: Face ID Verify | Emergency Contacts | App Settings
           Row(
             children: [
               Expanded(
                 child: _QuickFeatureTile(
-                  icon: Icons.location_on_rounded,
+                  icon: Icons.face_retouching_natural_rounded,
                   iconColor: AppColors.safeGreen,
                   bgTint: AppColors.safeGreenSoft,
-                  label: 'Navigation\nRoute',
-                  onTap: onOpenNavigation,
+                  label: 'Face ID\nVerify',
+                  onTap: onOpenFaceSetup,
                 ),
               ),
               const SizedBox(width: 10),

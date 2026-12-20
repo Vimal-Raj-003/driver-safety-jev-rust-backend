@@ -64,13 +64,21 @@ class DriverProfile {
     required this.vehicleNumber,
     required this.vehicleModel,
     this.avatarIndex = 0,
-    this.faceRegistered = true,
-    this.faceRegisteredAt = 'Verified Today, 09:15 AM',
+    this.faceRegistered = false,
+    this.faceRegisteredAt = 'Not verified yet',
   });
 
   String get firstName {
-    final parts = fullName.trim().split(' ');
-    return parts.isEmpty ? 'Driver' : parts.first;
+    final trimmed = fullName.trim();
+    if (trimmed.isEmpty) return 'Driver';
+    final parts = trimmed.split(RegExp(r'\s+'));
+    return parts.isEmpty || parts.first.isEmpty ? 'Driver' : parts.first;
+  }
+
+  String get avatarInitial {
+    final trimmed = fullName.trim();
+    if (trimmed.isEmpty) return 'D';
+    return trimmed[0].toUpperCase();
   }
 
   DriverProfile copyWith({

@@ -67,7 +67,7 @@ class ProfileTabScreen extends StatelessWidget {
                   radius: 32,
                   backgroundColor: AppColors.primaryBlue,
                   child: Text(
-                    p.firstName[0].toUpperCase(),
+                    p.avatarInitial,
                     style: const TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
@@ -387,7 +387,7 @@ class SettingsScreen extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
         ),
         content: const Text(
-          'Active simulated monitoring sessions will stop until you sign back in.',
+          'Active driving & eye alertness monitoring will stop until you sign back in.',
         ),
         actions: [
           TextButton(
@@ -453,7 +453,7 @@ class SettingsScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Device Permissions (Simulated States)',
+                            'Device Permissions',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
@@ -765,7 +765,7 @@ class SettingsScreen extends StatelessWidget {
                                         ),
                                       );
                                       if (res.ok) {
-                                        onLoggedOut();
+                                        onLogout();
                                       }
                                     }
                                   },

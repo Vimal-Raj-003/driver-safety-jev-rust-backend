@@ -5,196 +5,296 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
-/// 09 - Drowsiness Alert Screen (Visual + Audio Warning & Guidance)
-class DrowsinessAlertScreen extends StatelessWidget {
+/// 09 - Drowsiness & 2-Minute Medical Emergency Alert Screen
+/// Auto-escalates to zero-touch Family Call + Live GPS SOS if driver doesn't wake up within countdown!
+class DrowsinessAlertScreen extends StatefulWidget {
   final DriveSafeState appState;
   final VoidCallback onDismissResume;
   final VoidCallback onFindRestStop;
+  final VoidCallback? onAutoEscalateToSos;
 
   const DrowsinessAlertScreen({
     super.key,
     required this.appState,
     required this.onDismissResume,
     required this.onFindRestStop,
+    this.onAutoEscalateToSos,
   });
 
   @override
+  State<DrowsinessAlertScreen> createState() => _DrowsinessAlertScreenState();
+}
+
+class _DrowsinessAlertScreenState extends State<DrowsinessAlertScreen> {
+  late int _secondsToAutoCall;
+  Timer? _autoCallTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _secondsToAutoCall = widget.appState.sosCountdownDuration;
+    _autoCallTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_secondsToAutoCall <= 1) {
+        timer.cancel();
+        if (widget.onAutoEscalateToSos != null) {
+          widget.onAutoEscalateToSos!();
+        } else {
+          widget.appState.dispatchEmergencySosAndFamilyCall(
+            triggerType: widget.appState.isHeartAttack2MinAlert
+                ? 'heart_attack_2min_open_eye_sos'
+                : 'unresponsive_sleep_auto_sos',
+          );
+        }
+      } else {
+        setState(() => _secondsToAutoCall--);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoCallTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFFD97706),
-              Color(0xFFB45309),
-              Color(0xFF451A03),
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return ListenableBuilder(
+      listenable: widget.appState,
+      builder: (context, _) {
+        final s = widget.appState;
+        final primary = s.primaryEmergencyContact;
+        final isCardiac = s.isHeartAttack2MinAlert;
+
+        return Scaffold(
+          body: Container(
+            width: double.infinity,
+            height: double.infinity,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isCardiac
+                    ? const [
+                        Color(0xFFDC2626),
+                        Color(0xFF991B1B),
+                        Color(0xFF450A0A),
+                      ]
+                    : const [
+                        Color(0xFFD97706),
+                        Color(0xFFB45309),
+                        Color(0xFF451A03),
+                      ],
+              ),
+            ),
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
+                child: Column(
                   children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.volume_up_rounded,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                s.audioWarningsEnabled
+                                    ? 'BE ALERT ALARM ACTIVE'
+                                    : 'VISUAL WARNING ACTIVE',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            'AUTO CALL IN ${_secondsToAutoCall}s',
+                            style: const TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      width: 68,
+                      height: 68,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(16),
+                        color: Colors.white.withValues(alpha: 0.18),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white54, width: 2),
+                      ),
+                      child: Icon(
+                        isCardiac
+                            ? Icons.monitor_heart_rounded
+                            : Icons.bedtime_rounded,
+                        color: Colors.white,
+                        size: 36,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      isCardiac
+                          ? 'Medical Freeze Alert!'
+                          : 'Drowsiness Detected!',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      s.activeAlertSubtitle,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFFFEF3C7),
+                        fontSize: 13,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    DriverFaceMonitorCard(
+                      status: MonitoringStatus.drowsy,
+                      height: 196,
+                      useLiveCamera: true,
+                      isNightMode: s.isNightEnvironment,
+                      customPillText: isCardiac
+                          ? '2m Open-Eye Freeze • Blink Now!'
+                          : 'Open Eyes to Stop Alarm',
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.all(13),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white24),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.volume_up_rounded, color: Colors.white, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            appState.audioWarningsEnabled
-                                ? 'AUDIO ALARM ACTIVE'
-                                : 'VISUAL WARNING ONLY',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                          const Icon(
+                            Icons.phone_forwarded_rounded,
+                            color: Color(0xFFFDE68A),
+                            size: 24,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Auto-calling ${primary.name} (${primary.phone}) with your live GPS location in $_secondsToAutoCall seconds if you do not open your eyes.',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.2,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const Text(
-                      'SIMULATED ALERT',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF92400E),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(25),
+                          ),
+                        ),
+                        onPressed: () {
+                          _autoCallTimer?.cancel();
+                          s.acknowledgeDriverAwake();
+                          widget.onDismissResume();
+                        },
+                        icon: const Icon(Icons.check_circle_rounded),
+                        label: const Text(
+                          "I'm Awake — Resume Monitoring",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(
+                            color: Colors.white54,
+                            width: 1.4,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        onPressed: () {
+                          _autoCallTimer?.cancel();
+                          s.acknowledgeDriverAwake();
+                          widget.onFindRestStop();
+                        },
+                        icon: const Icon(Icons.navigation_rounded, size: 18),
+                        label: const Text(
+                          'Navigate to Nearest Rest Area',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                Container(
-                  width: 76,
-                  height: 76,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white54, width: 2),
-                  ),
-                  child: const Icon(
-                    Icons.bedtime_rounded,
-                    color: Colors.white,
-                    size: 40,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Drowsiness Detected!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 27,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Prolonged eye closure (> 2.5 sec) & fatigue signs identified. Wake up and stay focused!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Color(0xFFFEF3C7),
-                    fontSize: 13.5,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const DriverFaceMonitorCard(
-                  status: MonitoringStatus.drowsy,
-                  height: 205,
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white24),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.local_cafe_rounded, color: Color(0xFFFDE68A), size: 26),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'Safety Guidance: Pull over at the next rest stop (1.4 km ahead) and take a 15-minute coffee break.',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            height: 1.35,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: const Color(0xFF92400E),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
-                    ),
-                    onPressed: () {
-                      appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
-                      onDismissResume();
-                    },
-                    icon: const Icon(Icons.check_circle_rounded),
-                    label: const Text(
-                      "I'm Awake — Resume Monitoring",
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white54, width: 1.4),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                    ),
-                    onPressed: () {
-                      appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
-                      onFindRestStop();
-                    },
-                    icon: const Icon(Icons.navigation_rounded, size: 18),
-                    label: const Text(
-                      'Navigate to Nearest Rest Area',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-/// 10 - Driver Distraction Alert Screen
+/// 10 - Driver Distraction Alert Screen (> 1 Minute Backward/Off-Road Head Turn)
 class DistractionAlertScreen extends StatelessWidget {
   final DriveSafeState appState;
   final VoidCallback onDismissResume;
@@ -231,14 +331,18 @@ class DistractionAlertScreen extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
-                        color: AppColors.distractionOrange.withValues(alpha: 0.25),
+                        color:
+                            AppColors.distractionOrange.withValues(alpha: 0.25),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: AppColors.distractionOrange),
                       ),
                       child: const Text(
-                        'HEAD POSE WARNING',
+                        'HEAD POSE WARNING (> 1 MIN)',
                         style: TextStyle(
                           color: Color(0xFFFED7AA),
                           fontSize: 11,
@@ -247,7 +351,7 @@ class DistractionAlertScreen extends StatelessWidget {
                       ),
                     ),
                     const Text(
-                      'SIMULATED STATE',
+                      'LIVE ROAD SHIELD',
                       style: TextStyle(
                         color: Colors.white60,
                         fontSize: 10.5,
@@ -263,7 +367,8 @@ class DistractionAlertScreen extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: AppColors.distractionOrange.withValues(alpha: 0.22),
                     shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.distractionOrange, width: 2),
+                    border:
+                        Border.all(color: AppColors.distractionOrange, width: 2),
                   ),
                   child: const Icon(
                     Icons.remove_red_eye_outlined,
@@ -273,7 +378,7 @@ class DistractionAlertScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 const Text(
-                  'Keep Eyes on the Road!',
+                  'Look Forward at the Road!',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
@@ -282,19 +387,21 @@ class DistractionAlertScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Driver distraction detected — your gaze and head orientation turned away from the forward lane.',
+                Text(
+                  appState.activeDistractionSubtitle,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: Colors.white70,
                     fontSize: 13.5,
                     height: 1.4,
                   ),
                 ),
                 const SizedBox(height: 20),
-                const DriverFaceMonitorCard(
+                DriverFaceMonitorCard(
                   status: MonitoringStatus.distracted,
                   height: 215,
+                  useLiveCamera: true,
+                  isNightMode: appState.isNightEnvironment,
                 ),
                 const Spacer(),
                 Container(
@@ -305,11 +412,15 @@ class DistractionAlertScreen extends StatelessWidget {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.phone_disabled_rounded, color: Color(0xFFFB923C), size: 24),
+                      Icon(
+                        Icons.directions_car_filled_rounded,
+                        color: Color(0xFFFB923C),
+                        size: 24,
+                      ),
                       SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Avoid checking mobile screens while moving. Use voice navigation prompts instead.',
+                          'Turn your head back toward the road — this warning automatically clears as soon as you face forward.',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 12.5,
@@ -322,10 +433,10 @@ class DistractionAlertScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 PrimaryGradientButton(
-                  label: 'Eyes on Road — Dismiss Alert',
+                  label: 'Facing Road — Dismiss Alert',
                   icon: Icons.visibility_rounded,
                   onPressed: () {
-                    appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
+                    appState.acknowledgeDriverAwake();
                     onDismissResume();
                   },
                 ),
@@ -339,15 +450,17 @@ class DistractionAlertScreen extends StatelessWidget {
   }
 }
 
-/// 11 - Accident Detected & Emergency SOS Screen (Exact match to Image 1 Screen #10!)
+/// 11 - Emergency SOS & Automatic Family Call Screen
 class AccidentSosScreen extends StatefulWidget {
   final DriveSafeState appState;
   final VoidCallback onCancelSafe;
+  final bool autoDispatchedFromSleep;
 
   const AccidentSosScreen({
     super.key,
     required this.appState,
     required this.onCancelSafe,
+    this.autoDispatchedFromSleep = false,
   });
 
   @override
@@ -364,8 +477,21 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
   void initState() {
     super.initState();
     _totalSeconds = widget.appState.sosCountdownDuration;
-    _secondsLeft = _totalSeconds;
-    _startCountdown();
+    if (widget.autoDispatchedFromSleep) {
+      _secondsLeft = 0;
+      _alertDispatched = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.appState.dispatchEmergencySosAndFamilyCall(
+          triggerType: widget.appState.isHeartAttack2MinAlert
+              ? 'heart_attack_2min_open_eye_sos'
+              : 'unresponsive_sleep_auto_sos',
+          dialNativeSheet: true,
+        );
+      });
+    } else {
+      _secondsLeft = _totalSeconds;
+      _startCountdown();
+    }
   }
 
   void _startCountdown() {
@@ -377,22 +503,23 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
       }
       if (_secondsLeft <= 1) {
         timer.cancel();
-        setState(() {
-          _secondsLeft = 0;
-          _alertDispatched = true;
-        });
+        _dispatchNow();
       } else {
         setState(() => _secondsLeft--);
       }
     });
   }
 
-  void _sendAlertImmediately() {
+  void _dispatchNow() {
     _countdownTimer?.cancel();
     setState(() {
       _secondsLeft = 0;
       _alertDispatched = true;
     });
+    widget.appState.dispatchEmergencySosAndFamilyCall(
+      triggerType: 'emergency_sos_countdown',
+      dialNativeSheet: true,
+    );
   }
 
   @override
@@ -401,11 +528,12 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
     super.dispose();
   }
 
-  void _simulateCall(EmergencyContact c) {
+  void _dialContact(EmergencyContact c) {
+    widget.appState.callContactDirectly(c);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppColors.navyDark,
-        content: Text('Simulated Emergency Call dialing ${c.name} (${c.phone})...'),
+        content: Text('Calling ${c.name} (${c.phone}) with live GPS link...'),
       ),
     );
   }
@@ -437,9 +565,9 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
     );
   }
 
-  /// Exact Image 1 Screen #10 layout: Warning Triangle, "Accident Detected!", 10 Seconds Ring, I'm Safe (Cancel), Send Alert Now
   Widget _buildCountdownView() {
     final progress = _totalSeconds > 0 ? _secondsLeft / _totalSeconds : 0.0;
+    final primary = widget.appState.primaryEmergencyContact;
 
     return Column(
       children: [
@@ -448,7 +576,8 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           children: [
             IconButton(
               onPressed: () {
-                widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
+                _countdownTimer?.cancel();
+                widget.appState.acknowledgeDriverAwake();
                 widget.onCancelSafe();
               },
               icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
@@ -460,7 +589,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: const Text(
-                'SIMULATED SOS',
+                'EMERGENCY SOS ACTIVE',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 10.5,
@@ -471,7 +600,6 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           ],
         ),
         const Spacer(),
-        // Glowing Warning Triangle Icon
         Container(
           width: 88,
           height: 88,
@@ -487,7 +615,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
         ),
         const SizedBox(height: 18),
         const Text(
-          'Accident Detected!',
+          'Emergency Detected!',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: Colors.white,
@@ -497,17 +625,16 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        const Text(
-          'A possible accident has been detected.\nSending emergency alert in',
+        Text(
+          'Auto-calling ${primary.name} (${primary.relation}) &\nsharing live GPS location in',
           textAlign: TextAlign.center,
-          style: TextStyle(
+          style: const TextStyle(
             color: Color(0xFFFECACA),
             fontSize: 14,
             height: 1.45,
           ),
         ),
         const SizedBox(height: 28),
-        // Circular 10 Seconds Countdown Ring matching Image 1 Screen #10
         SizedBox(
           width: 132,
           height: 132,
@@ -521,7 +648,9 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                   value: progress,
                   strokeWidth: 7,
                   backgroundColor: Colors.white.withValues(alpha: 0.18),
-                  valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFF6B6B)),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    Color(0xFFFF6B6B),
+                  ),
                 ),
               ),
               Column(
@@ -550,7 +679,6 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           ),
         ),
         const Spacer(),
-        // White Pill Button: "I'm Safe (Cancel)"
         SizedBox(
           width: double.infinity,
           height: 52,
@@ -565,9 +693,11 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
             ),
             onPressed: () {
               _countdownTimer?.cancel();
-              widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
+              widget.appState.acknowledgeDriverAwake();
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Emergency SOS alert cancelled — Marked Safe.')),
+                const SnackBar(
+                  content: Text('Emergency SOS cancelled — Marked Safe.'),
+                ),
               );
               widget.onCancelSafe();
             },
@@ -581,7 +711,6 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        // Bright Red Pill Button: "Send Alert Now"
         SizedBox(
           width: double.infinity,
           height: 52,
@@ -594,9 +723,9 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                 borderRadius: BorderRadius.circular(26),
               ),
             ),
-            onPressed: _sendAlertImmediately,
+            onPressed: _dispatchNow,
             child: const Text(
-              'Send Alert Now',
+              'Call Family & Send Location Now',
               style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w800,
@@ -609,11 +738,13 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
     );
   }
 
-  /// Post-dispatch SOS Location Sharing & Emergency Contact Calling State (PDF Section 2.7)
   Widget _buildDispatchedSupportView(
     bool hasLocPerm,
     List<EmergencyContact> contacts,
   ) {
+    final s = widget.appState;
+    final primary = s.primaryEmergencyContact;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -621,7 +752,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           children: [
             IconButton(
               onPressed: () {
-                widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
+                s.acknowledgeDriverAwake();
                 widget.onCancelSafe();
               },
               icon: const Icon(Icons.close_rounded, color: Colors.white),
@@ -640,10 +771,10 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
             const SizedBox(width: 48),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.14),
             borderRadius: BorderRadius.circular(20),
@@ -652,17 +783,23 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.check_circle_rounded, color: Color(0xFF4ADE80), size: 22),
-                  SizedBox(width: 8),
+                  const Icon(
+                    Icons.phone_in_talk_rounded,
+                    color: Color(0xFF4ADE80),
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Simulated SOS Alert Triggered',
-                      style: TextStyle(
+                      s.isOutgoingCallActive
+                          ? 'Calling ${primary.name} (${primary.phone})...'
+                          : 'Emergency Alert & GPS Location Dispatched',
+                      style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w800,
-                        fontSize: 16,
+                        fontSize: 15.5,
                       ),
                     ),
                   ),
@@ -671,27 +808,46 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
               const SizedBox(height: 8),
               if (!hasLocPerm) ...[
                 const Text(
-                  'Location Permission Required: Grant GPS access to attach live coordinates to your SOS alert.',
+                  'Location Permission Required: Grant GPS access to attach live coordinates.',
                   style: TextStyle(color: Color(0xFFFDE68A), fontSize: 12.5),
                 ),
                 const SizedBox(height: 10),
                 ElevatedButton.icon(
-                  onPressed: () => widget.appState.setLocationPermission(true),
+                  onPressed: () => s.setLocationPermission(true),
                   icon: const Icon(Icons.my_location_rounded, size: 17),
-                  label: const Text('Grant GPS Location Permission'),
+                  label: const Text('Enable GPS Location'),
                 ),
               ] else ...[
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.location_on_rounded, color: Color(0xFFFCA5A5), size: 18),
-                    SizedBox(width: 6),
+                    const Icon(
+                      Icons.location_on_rounded,
+                      color: Color(0xFFFCA5A5),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Live GPS Shared (Mock): 13.0827° N, 80.2707° E • OMR Highway, Chennai',
-                        style: TextStyle(
+                        'Live GPS Shared: ${s.currentLat.toStringAsFixed(4)}° N, ${s.currentLng.toStringAsFixed(4)}° E',
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: s.openLiveIncidentTrackingMap,
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFFDE68A),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: Size.zero,
+                      ),
+                      child: const Text(
+                        'Open Map ↗',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
@@ -699,14 +855,14 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Vehicle: ${widget.appState.profile.vehicleModel} (${widget.appState.profile.vehicleNumber})',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  'Vehicle: ${s.profile.vehicleModel} (${s.profile.vehicleNumber}) • Opening eyes auto-cuts call',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11.8),
                 ),
               ],
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         const Text(
           'Emergency Contacts Notified (Tap to Call)',
           style: TextStyle(
@@ -723,7 +879,8 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
             itemBuilder: (context, idx) {
               final c = contacts[idx];
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(18),
@@ -731,8 +888,12 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                 child: Row(
                   children: [
                     CircleAvatar(
-                      backgroundColor: AppColors.dangerRed.withValues(alpha: 0.12),
-                      child: const Icon(Icons.phone_in_talk_rounded, color: AppColors.dangerRed),
+                      backgroundColor:
+                          AppColors.dangerRed.withValues(alpha: 0.12),
+                      child: const Icon(
+                        Icons.phone_in_talk_rounded,
+                        color: AppColors.dangerRed,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -748,7 +909,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                             ),
                           ),
                           Text(
-                            '${c.relation} • ${c.phone} • SMS Sent (Mock)',
+                            '${c.relation} • ${c.phone} • Live GPS Shared',
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
@@ -764,7 +925,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                           borderRadius: BorderRadius.circular(20),
                         ),
                       ),
-                      onPressed: () => _simulateCall(c),
+                      onPressed: () => _dialContact(c),
                       icon: const Icon(Icons.call_rounded, size: 16),
                       label: const Text('Call'),
                     ),
@@ -778,18 +939,21 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
         SizedBox(
           width: double.infinity,
           height: 50,
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: const BorderSide(color: Colors.white70, width: 1.4),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppColors.navyDark,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(25),
+              ),
             ),
             onPressed: () {
-              widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
+              s.acknowledgeDriverAwake();
               widget.onCancelSafe();
             },
-            child: const Text(
-              'End Demo SOS & Return to Dashboard',
+            icon: const Icon(Icons.call_end_rounded, color: AppColors.dangerRed),
+            label: const Text(
+              "I'm Awake — Cut Call & Resume Monitoring",
               style: TextStyle(fontWeight: FontWeight.w800),
             ),
           ),

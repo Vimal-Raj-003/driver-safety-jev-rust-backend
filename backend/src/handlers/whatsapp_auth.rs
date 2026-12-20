@@ -1,7 +1,8 @@
 use crate::auth::{create_jwt, hash_password};
 use crate::handlers::user::build_offline_bundle;
 use crate::models::{
-    EmailSendOtpRequest, EmailVerifyOtpRequest, EmergencyContact, User, WhatsAppSendOtpRequest,
+    AuthResponse, EmailSendOtpRequest, EmailVerifyOtpRequest, EmergencyContact,
+    ForgotPasswordResetRequest, ForgotPasswordSendOtpRequest, User, WhatsAppSendOtpRequest,
     WhatsAppVerifyOtpRequest, WhatsAppVerifyOtpResponse,
 };
 use crate::AppState;
@@ -25,7 +26,7 @@ fn normalize_whatsapp_phone(raw: &str) -> Result<String, String> {
 }
 
 fn generate_6_digit_otp() -> String {
-    let num = 100_000 + (OsRng.next_u32() % 900_000);
+    let num = 1000 + (OsRng.next_u32() % 9000);
     num.to_string()
 }
 
@@ -161,7 +162,7 @@ pub async fn send_whatsapp_otp(
             "channel": "whatsapp_cloud",
             "mobile_number": normalized_phone,
             "expires_in_sec": 300,
-            "message": format!("6-digit OTP sent on WhatsApp to {}", normalized_phone)
+            "message": format!("4-digit OTP sent on WhatsApp to {}", normalized_phone)
         })));
     }
 
@@ -216,7 +217,7 @@ pub async fn send_whatsapp_otp(
         "channel": "whatsapp",
         "mobile_number": normalized_phone,
         "expires_in_sec": 300,
-        "message": format!("6-digit OTP sent on WhatsApp to {}", normalized_phone)
+        "message": format!("4-digit OTP sent on WhatsApp to {}", normalized_phone)
     })))
 }
 
@@ -433,7 +434,7 @@ pub async fn send_email_otp(
         "channel": "email",
         "email": email,
         "expires_in_sec": 300,
-        "message": format!("6-digit OTP sent to {}", email)
+        "message": format!("4-digit OTP sent to {}", email)
     })))
 }
 
@@ -488,7 +489,7 @@ pub async fn verify_email_otp(
         .map_err(internal_db_err)?;
 
     let existing_user: Option<User> = sqlx::query_as::<_, User>(
-        "SELECT * FROM users WHERE LOWER(email) = $1 ORDER BY created_at ASC LIMIT 1",
+        "SELECT * FROM users WHERE LOWER(email) = $1 ORDER BY profile_completed DESC, created_at DESC LIMIT 1",
     )
     .bind(&email)
     .fetch_optional(&state.pool)
@@ -559,6 +560,228 @@ pub async fn verify_email_otp(
         offline_ready_profile,
         is_new_user,
         needs_profile_setup,
+    }))
+}
+
+/// POST /api/auth/forgot-password/send-otp
+/// Verifies that an account exists for the given Email or WhatsApp Mobile Number, then sends a 6-digit Reset OTP.
+pub async fn forgot_password_send_otp(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ForgotPasswordSendOtpRequest>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let raw = req.identifier.trim();
+    if raw.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Enter your registered Email or WhatsApp number" })),
+        ));
+    }
+
+    if raw.contains('@') {
+        let email = raw.to_lowercase();
+        let exists: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM users WHERE LOWER(email) = $1 ORDER BY profile_completed DESC, created_at DESC LIMIT 1",
+        )
+        .bind(&email)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal_db_err)?;
+
+        if exists.is_none() {
+            return Err((
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "No account found with this email address. Please Sign Up first." })),
+            ));
+        }
+
+        return send_email_otp(State(state), Json(EmailSendOtpRequest { email })).await;
+    } else {
+        let norm_phone = normalize_whatsapp_phone(raw).map_err(|msg| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": msg })),
+            )
+        })?;
+        let digits: String = norm_phone.chars().filter(|c| c.is_ascii_digit()).collect();
+        let last10 = if digits.len() >= 10 {
+            &digits[digits.len() - 10..]
+        } else {
+            digits.as_str()
+        };
+
+        let exists: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM users WHERE mobile_number = $1 OR mobile_number = $2 LIMIT 1",
+        )
+        .bind(&norm_phone)
+        .bind(last10)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal_db_err)?;
+
+        if exists.is_none() {
+            return Err((
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "No account found with this WhatsApp number. Please Sign Up first." })),
+            ));
+        }
+
+        return send_whatsapp_otp(
+            State(state),
+            Json(WhatsAppSendOtpRequest {
+                mobile_number: norm_phone,
+            }),
+        )
+        .await;
+    }
+}
+
+/// POST /api/auth/forgot-password/reset
+/// Verifies the 6-digit Reset OTP and updates `password_hash` in PostgreSQL `users`.
+pub async fn forgot_password_reset(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ForgotPasswordResetRequest>,
+) -> Result<Json<AuthResponse>, (StatusCode, Json<Value>)> {
+    let raw = req.identifier.trim();
+    let otp = req.otp_code.trim();
+    let new_pw = req.new_password.trim();
+
+    if new_pw.len() < 6 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "New password must be at least 6 characters" })),
+        ));
+    }
+    if otp.len() < 4 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Enter the 6-digit Reset OTP" })),
+        ));
+    }
+
+    let lookup_key = if raw.contains('@') {
+        raw.to_lowercase()
+    } else {
+        normalize_whatsapp_phone(raw).map_err(|msg| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": msg })),
+            )
+        })?
+    };
+
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        r#"
+        SELECT id, otp_code
+        FROM whatsapp_otp_codes
+        WHERE phone_number = $1
+          AND verified = FALSE
+          AND expires_at > NOW()
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(&lookup_key)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+
+    let (otp_id, expected_otp) = row.ok_or_else(|| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Reset OTP expired or not requested. Please request a new OTP." })),
+        )
+    })?;
+
+    if expected_otp != otp {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Incorrect Reset OTP. Please check and try again." })),
+        ));
+    }
+
+    sqlx::query("UPDATE whatsapp_otp_codes SET verified = TRUE WHERE id = $1")
+        .bind(otp_id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal_db_err)?;
+
+    let pw_hash = hash_password(new_pw).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e })),
+        )
+    })?;
+
+    let user: User = if raw.contains('@') {
+        sqlx::query_as::<_, User>(
+            r#"
+            UPDATE users
+            SET password_hash = $1
+            WHERE id = (
+                SELECT id FROM users WHERE LOWER(email) = $2
+                ORDER BY profile_completed DESC, created_at DESC LIMIT 1
+            )
+            RETURNING *
+            "#,
+        )
+        .bind(&pw_hash)
+        .bind(&lookup_key)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal_db_err)?
+    } else {
+        let digits: String = lookup_key.chars().filter(|c| c.is_ascii_digit()).collect();
+        let last10 = if digits.len() >= 10 {
+            &digits[digits.len() - 10..]
+        } else {
+            digits.as_str()
+        };
+        sqlx::query_as::<_, User>(
+            r#"
+            UPDATE users
+            SET password_hash = $1
+            WHERE id = (
+                SELECT id FROM users WHERE mobile_number = $2 OR mobile_number = $3
+                ORDER BY profile_completed DESC, created_at DESC LIMIT 1
+            )
+            RETURNING *
+            "#,
+        )
+        .bind(&pw_hash)
+        .bind(&lookup_key)
+        .bind(last10)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal_db_err)?
+    }
+    .ok_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Account not found" })),
+        )
+    })?;
+
+    let contacts: Vec<EmergencyContact> = sqlx::query_as::<_, EmergencyContact>(
+        "SELECT * FROM emergency_contacts WHERE user_id = $1 ORDER BY is_primary DESC, created_at ASC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+
+    let token = create_jwt(user.id, &state.config.jwt_secret).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e })),
+        )
+    })?;
+    let offline_ready_profile = build_offline_bundle(&user, &contacts);
+
+    Ok(Json(AuthResponse {
+        token,
+        user,
+        emergency_contacts: contacts,
+        offline_ready_profile,
     }))
 }
 

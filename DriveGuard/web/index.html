@@ -13,6 +13,31 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
   <title>DriveGuard</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    // Force-purge any legacy Flutter PWA ServiceWorker cache so updated builds load 100% fresh
+    (function () {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          if (regs && regs.length > 0) {
+            Promise.all(regs.map(function (r) { return r.unregister(); }))
+              .then(function () {
+                if (window.caches) {
+                  return caches.keys().then(function (keys) {
+                    return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+                  });
+                }
+              })
+              .then(function () {
+                if (!sessionStorage.getItem("dg_sw_purged")) {
+                  sessionStorage.setItem("dg_sw_purged", "1");
+                  window.location.reload();
+                }
+              });
+          }
+        });
+      }
+    })();
+  </script>
   <style>
     html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #EEF6FF; }
     #dg-hidden-host {
@@ -93,6 +118,16 @@
     let audioEnabled = true;
     let detectTimer = null;
     let eventCallback = null;
+    let browserBackGuardActive = false;
+
+    window.addEventListener("popstate", () => {
+      if (browserBackGuardActive) {
+        try {
+          window.history.pushState({ dgGuard: 1 }, "", window.location.href);
+        } catch (_) {}
+        emitToDart({ type: "browser_back" });
+      }
+    });
 
     // Physics, Gravity Vector (g = 9.80665 m/s^2) & Vehicle Kinematics State
     const G0 = 9.80665;
@@ -973,6 +1008,14 @@
       },
       removeLocalValue(key) {
         try { window.localStorage.removeItem("dg_" + key); } catch (_) {}
+      },
+      setBrowserBackGuard(enabled) {
+        browserBackGuardActive = !!enabled;
+        if (browserBackGuardActive) {
+          try {
+            window.history.pushState({ dgGuard: 1 }, "", window.location.href);
+          } catch (_) {}
+        }
       },
       async startDrivingMonitor() {
         ensureAudioCtx();

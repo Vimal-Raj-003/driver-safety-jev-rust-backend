@@ -93,6 +93,8 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/auth/whatsapp/verify-otp", post(whatsapp_auth::verify_whatsapp_otp))
         .route("/api/auth/email/send-otp", post(whatsapp_auth::send_email_otp))
         .route("/api/auth/email/verify-otp", post(whatsapp_auth::verify_email_otp))
+        .route("/api/auth/forgot-password/send-otp", post(whatsapp_auth::forgot_password_send_otp))
+        .route("/api/auth/forgot-password/reset", post(whatsapp_auth::forgot_password_reset))
         .route("/api/auth/register", post(user::register))
         .route("/api/auth/login", post(user::login))
         .route("/api/profile", get(user::get_profile).put(user::update_profile))

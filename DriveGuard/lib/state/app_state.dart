@@ -14,6 +14,7 @@ class DriveSafeState extends ChangeNotifier {
   VoidCallback? onLiveDistractionTriggered;
   VoidCallback? onLiveSosTriggered;
   VoidCallback? onLiveAwakeRecovered;
+  VoidCallback? onBrowserBackPressed;
 
   DriveSafeState() {
     _refreshAutoDayNightFromClock();
@@ -457,6 +458,10 @@ class DriveSafeState extends ChangeNotifier {
         notifyListeners();
         onLiveSosTriggered?.call();
         break;
+
+      case 'browser_back':
+        onBrowserBackPressed?.call();
+        break;
     }
   }
 
@@ -494,6 +499,76 @@ class DriveSafeState extends ChangeNotifier {
     if (!alreadyDrowsy) {
       onLiveDrowsinessTriggered?.call();
     }
+  }
+
+  Future<({bool ok, bool needsProfileSetup, String message})>
+      signInWithPassword({
+    required String identifier,
+    required String password,
+  }) async {
+    final res = await api.loginWithPassword(
+      identifier: identifier,
+      password: password,
+    );
+    if (res['ok'] != true) {
+      return (
+        ok: false,
+        needsProfileSetup: false,
+        message: res['error']?.toString() ?? 'Invalid credentials.',
+      );
+    }
+    return _applyVerifiedAuthPayload(
+      res,
+      fallbackMobile: identifier.contains('@') ? '' : identifier,
+      fallbackEmail: identifier.contains('@') ? identifier : '',
+    );
+  }
+
+  Future<({bool sent, String message})> requestForgotPasswordOtp({
+    required String identifier,
+  }) async {
+    final res = await api.forgotPasswordSendOtp(identifier: identifier);
+    if (res['sent'] == true) {
+      return (
+        sent: true,
+        message: res['message']?.toString() ??
+            '6-digit password reset OTP sent!',
+      );
+    }
+    return (
+      sent: false,
+      message: res['error']?.toString() ?? 'Could not send Reset OTP.',
+    );
+  }
+
+  Future<({bool ok, bool needsProfileSetup, String message})>
+      resetForgottenPassword({
+    required String identifier,
+    required String otpCode,
+    required String newPassword,
+  }) async {
+    final res = await api.forgotPasswordReset(
+      identifier: identifier,
+      otpCode: otpCode,
+      newPassword: newPassword,
+    );
+    if (res['ok'] != true) {
+      return (
+        ok: false,
+        needsProfileSetup: false,
+        message: res['error']?.toString() ?? 'Failed to reset password.',
+      );
+    }
+    final applied = await _applyVerifiedAuthPayload(
+      res,
+      fallbackMobile: identifier.contains('@') ? '' : identifier,
+      fallbackEmail: identifier.contains('@') ? identifier : '',
+    );
+    return (
+      ok: applied.ok,
+      needsProfileSetup: applied.needsProfileSetup,
+      message: 'Password updated successfully!',
+    );
   }
 
   Future<({bool sent, String message})> requestWhatsAppOtp({
@@ -624,6 +699,7 @@ class DriveSafeState extends ChangeNotifier {
       VisionBridge.saveLocalValue('jwt_token', api.jwtToken!);
       VisionBridge.saveLocalValue('onboarding_seen', '1');
     }
+    VisionBridge.setBrowserBackGuard(true);
 
     _isAuthenticated = true;
     _hasCompletedOnboarding = !needsSetup;
@@ -803,6 +879,7 @@ class DriveSafeState extends ChangeNotifier {
   void logout() {
     stopDriving(saveTrip: false);
     VisionBridge.stopCameraCompletely();
+    VisionBridge.setBrowserBackGuard(false);
     VisionBridge.removeLocalValue('jwt_token');
     api.clearSession();
     _isAuthenticated = false;
@@ -816,35 +893,66 @@ class DriveSafeState extends ChangeNotifier {
   }
 
   // Profile & Setup Actions
-  Future<void> updateProfile({
+  Future<({bool ok, String? error})> updateProfile({
     String? fullName,
     String? mobile,
     String? email,
+    String? password,
     String? vehicleType,
     String? vehicleNumber,
     String? vehicleModel,
     int? avatarIndex,
   }) async {
+    final nextFullName = fullName ?? _profile.fullName;
+    final nextMobile = mobile ?? _profile.mobile;
+    final nextEmail = email ?? _profile.email;
+    final nextVehicleType = vehicleType ?? _profile.vehicleType;
+    final nextVehicleNumber = vehicleNumber ?? _profile.vehicleNumber;
+    final nextVehicleModel = vehicleModel ?? _profile.vehicleModel;
+    final nextAvatar = avatarIndex ?? _profile.avatarIndex;
+
+    if (api.isAuthenticatedOnBackend) {
+      final res = await api.updateDriverProfileChecked(
+        fullName: nextFullName,
+        mobileNumber: nextMobile,
+        email: nextEmail,
+        password: password,
+        vehicleType: nextVehicleType,
+        vehicleModel: nextVehicleModel,
+        vehicleNumber: nextVehicleNumber,
+        avatarIndex: nextAvatar,
+        faceRegistered: _profile.faceRegistered,
+      );
+      if (!res.ok) {
+        return (ok: false, error: res.error);
+      }
+      final savedUser = res.user;
+      _profile = _profile.copyWith(
+        fullName: savedUser?['full_name'] as String? ?? nextFullName,
+        mobile: savedUser?['mobile_number'] as String? ?? nextMobile,
+        email: savedUser?['email'] as String? ?? nextEmail,
+        vehicleType: savedUser?['vehicle_type'] as String? ?? nextVehicleType,
+        vehicleNumber:
+            savedUser?['vehicle_number'] as String? ?? nextVehicleNumber,
+        vehicleModel:
+            savedUser?['vehicle_model'] as String? ?? nextVehicleModel,
+        avatarIndex: nextAvatar,
+      );
+      notifyListeners();
+      return (ok: true, error: null);
+    }
+
     _profile = _profile.copyWith(
-      fullName: fullName,
-      mobile: mobile,
-      email: email,
-      vehicleType: vehicleType,
-      vehicleNumber: vehicleNumber,
-      vehicleModel: vehicleModel,
-      avatarIndex: avatarIndex,
+      fullName: nextFullName,
+      mobile: nextMobile,
+      email: nextEmail,
+      vehicleType: nextVehicleType,
+      vehicleNumber: nextVehicleNumber,
+      vehicleModel: nextVehicleModel,
+      avatarIndex: nextAvatar,
     );
     notifyListeners();
-    await api.updateDriverProfile(
-      fullName: _profile.fullName,
-      mobileNumber: _profile.mobile,
-      email: _profile.email,
-      vehicleType: _profile.vehicleType,
-      vehicleModel: _profile.vehicleModel,
-      vehicleNumber: _profile.vehicleNumber,
-      avatarIndex: _profile.avatarIndex,
-      faceRegistered: _profile.faceRegistered,
-    );
+    return (ok: true, error: null);
   }
 
   void completeFaceRegistration() {

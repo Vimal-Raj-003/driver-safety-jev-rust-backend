@@ -23,6 +23,8 @@ class VisionBridge {
 
   static void removeLocalValue(String key) {}
 
+  static void setBrowserBackGuard(bool enabled) {}
+
   static void requestLocationAccess() {}
 
   static Future<bool> startDrivingMonitor() async => true;

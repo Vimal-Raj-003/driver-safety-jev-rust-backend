@@ -13,6 +13,110 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
+const VALID_INDIAN_STATES: &[&str] = &[
+    "AN", "AP", "AR", "AS", "BR", "CG", "CH", "DD", "DL", "DN", "GA", "GJ", "HP", "HR", "JH",
+    "JK", "KA", "KL", "LA", "LD", "MH", "ML", "MN", "MP", "MZ", "NL", "OD", "OR", "PB", "PY",
+    "RJ", "SK", "TN", "TR", "TS", "TG", "UK", "UP", "WB",
+];
+
+pub fn normalize_phone_number(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("pending_") {
+        return trimmed.to_string();
+    }
+    let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() == 10 {
+        format!("+91{}", digits)
+    } else if digits.len() > 10 {
+        format!("+{}", digits)
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Validates & formats an authentic Indian RTO Vehicle Registration Number (always UPPERCASE).
+/// Standard RTO: `[STATE 2A] [RTO 2D] [SERIES 1-3A] [NUMBER 4D]` (e.g. `TN 09 DK 4582`)
+/// Bharat Series: `[YY 2D] BH [NUMBER 4D] [SERIES 1-2A]` (e.g. `24 BH 1234 AA`)
+pub fn normalize_and_validate_indian_vehicle_reg(raw: &str) -> Result<String, String> {
+    let alnum: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+
+    if alnum.len() < 8 || alnum.len() > 11 {
+        return Err(
+            "Invalid Vehicle Registration Number. Use official RTO format in CAPS (e.g. TN 09 AB 1234)."
+                .to_string(),
+        );
+    }
+
+    // Check Bharat (BH) Series: 2 digits + BH + 4 digits + 1-2 letters
+    if alnum.len() >= 9 && &alnum[2..4] == "BH" {
+        let yy = &alnum[0..2];
+        let num_part = &alnum[4..8];
+        let series = &alnum[8..];
+        if yy.chars().all(|c| c.is_ascii_digit())
+            && num_part.chars().all(|c| c.is_ascii_digit())
+            && num_part != "0000"
+            && (1..=2).contains(&series.len())
+            && series.chars().all(|c| c.is_ascii_uppercase())
+        {
+            return Ok(format!("{} BH {} {}", yy, num_part, series));
+        }
+    }
+
+    // Standard State RTO: 2 uppercase state letters + 1-2 RTO digits + 1-3 uppercase letters + 4 digits
+    let state = &alnum[0..2];
+    if !VALID_INDIAN_STATES.contains(&state) {
+        return Err(format!(
+            "'{}' is not a valid Indian State RTO code (e.g. TN, KA, KL, DL, MH).",
+            state
+        ));
+    }
+
+    let tail_num_start = alnum.len() - 4;
+    let unique_num = &alnum[tail_num_start..];
+    if !unique_num.chars().all(|c| c.is_ascii_digit()) || unique_num == "0000" {
+        return Err(
+            "Vehicle number must end with 4 valid digits from 0001 to 9999 (e.g. TN 09 AB 1234)."
+                .to_string(),
+        );
+    }
+
+    let middle = &alnum[2..tail_num_start];
+    let rto_digit_len = middle.chars().take_while(|c| c.is_ascii_digit()).count();
+    if !(1..=2).contains(&rto_digit_len) {
+        return Err(
+            "Missing 2-digit district RTO code after state code (e.g. TN 09 AB 1234)."
+                .to_string(),
+        );
+    }
+
+    let rto_digits = &middle[0..rto_digit_len];
+    if rto_digits == "0" || rto_digits == "00" {
+        return Err("RTO district code cannot be 00 (e.g. TN 09 AB 1234).".to_string());
+    }
+    let rto_padded = if rto_digits.len() == 1 {
+        format!("0{}", rto_digits)
+    } else {
+        rto_digits.to_string()
+    };
+
+    let series = &middle[rto_digit_len..];
+    if series.is_empty()
+        || series.len() > 3
+        || !series.chars().all(|c| c.is_ascii_uppercase())
+    {
+        return Err(
+            "Vehicle registration must include RTO series letters in CAPS (e.g. TN 09 AB 1234)."
+                .to_string(),
+        );
+    }
+
+    Ok(format!("{} {} {} {}", state, rto_padded, series, unique_num))
+}
+
 pub fn build_offline_bundle(user: &User, contacts: &[EmergencyContact]) -> OfflineProfileBundle {
     let primary = contacts
         .iter()
@@ -45,8 +149,22 @@ pub async fn register(
         ));
     }
 
+    let norm_mobile = normalize_phone_number(&req.mobile_number);
+    let raw_veh = req.vehicle_number.unwrap_or_default();
+    let norm_veh = if raw_veh.trim().is_empty() {
+        String::new()
+    } else {
+        normalize_and_validate_indian_vehicle_reg(&raw_veh).map_err(|msg| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": msg })),
+            )
+        })?
+    };
+
     let existing: Option<(Uuid,)> =
-        sqlx::query_as("SELECT id FROM users WHERE mobile_number = $1")
+        sqlx::query_as("SELECT id FROM users WHERE mobile_number = $1 OR mobile_number = $2")
+            .bind(&norm_mobile)
             .bind(req.mobile_number.trim())
             .fetch_optional(&state.pool)
             .await
@@ -80,9 +198,9 @@ pub async fn register(
     )
     .bind(user_id)
     .bind(req.full_name.trim())
-    .bind(req.mobile_number.trim())
+    .bind(&norm_mobile)
     .bind(&password_hash)
-    .bind(req.vehicle_number.unwrap_or_default().trim())
+    .bind(&norm_veh)
     .bind(req.blood_group.unwrap_or_default().trim())
     .bind(emergency_num.trim())
     .fetch_one(&state.pool)
@@ -134,26 +252,62 @@ pub async fn register(
 }
 
 /// POST /api/auth/login
+/// Supports logging in with EITHER Email OR Mobile Number + Password (like a standard website).
 pub async fn login(
     State(state): State<Arc<AppState>>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, (StatusCode, Json<Value>)> {
-    let user: User = sqlx::query_as::<_, User>("SELECT * FROM users WHERE mobile_number = $1")
-        .bind(req.mobile_number.trim())
+    let raw_id = req
+        .identifier
+        .as_deref()
+        .or(req.mobile_number.as_deref())
+        .unwrap_or("")
+        .trim();
+    if raw_id.is_empty() || req.password.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Enter your registered Email / Mobile number and Password" })),
+        ));
+    }
+
+    let user_opt: Option<User> = if raw_id.contains('@') {
+        sqlx::query_as::<_, User>(
+            "SELECT * FROM users WHERE LOWER(email) = LOWER($1) ORDER BY profile_completed DESC, created_at DESC LIMIT 1",
+        )
+        .bind(raw_id)
         .fetch_optional(&state.pool)
         .await
         .map_err(internal_err)?
-        .ok_or_else(|| {
-            (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "error": "Invalid mobile number or password" })),
-            )
-        })?;
+    } else {
+        let norm = normalize_phone_number(raw_id);
+        let digits: String = raw_id.chars().filter(|c| c.is_ascii_digit()).collect();
+        let last10 = if digits.len() >= 10 {
+            &digits[digits.len() - 10..]
+        } else {
+            digits.as_str()
+        };
+        sqlx::query_as::<_, User>(
+            "SELECT * FROM users WHERE mobile_number = $1 OR mobile_number = $2 OR mobile_number = $3 ORDER BY profile_completed DESC, created_at DESC LIMIT 1",
+        )
+        .bind(&norm)
+        .bind(raw_id)
+        .bind(last10)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal_err)?
+    };
+
+    let user = user_opt.ok_or_else(|| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Account not found. Please Sign Up via OTP first." })),
+        )
+    })?;
 
     if !verify_password(&req.password, &user.password_hash) {
         return Err((
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "Invalid mobile number or password" })),
+            Json(json!({ "error": "Incorrect password. Use 'Forgot Password?' to reset via OTP." })),
         ));
     }
 
@@ -316,12 +470,12 @@ pub async fn update_profile(
         .unwrap_or(existing.full_name);
     let mobile = req
         .mobile_number
-        .map(|s| s.trim().to_string())
+        .map(|s| normalize_phone_number(&s))
         .filter(|s| !s.is_empty())
         .unwrap_or(existing.mobile_number);
     let email = req
         .email
-        .map(|s| s.trim().to_string())
+        .map(|s| s.trim().to_lowercase())
         .unwrap_or(existing.email);
     let vehicle_type = req
         .vehicle_type
@@ -331,10 +485,17 @@ pub async fn update_profile(
         .vehicle_model
         .map(|s| s.trim().to_string())
         .unwrap_or(existing.vehicle_model);
-    let vehicle = req
-        .vehicle_number
-        .map(|s| s.trim().to_string())
-        .unwrap_or(existing.vehicle_number);
+    let vehicle = match req.vehicle_number {
+        Some(raw_v) if !raw_v.trim().is_empty() => {
+            normalize_and_validate_indian_vehicle_reg(&raw_v).map_err(|msg| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": msg })),
+                )
+            })?
+        }
+        _ => existing.vehicle_number,
+    };
     let blood = req
         .blood_group
         .map(|s| s.trim().to_string())
@@ -342,6 +503,47 @@ pub async fn update_profile(
     let avatar_index = req.avatar_index.unwrap_or(existing.avatar_index);
     let face_registered = req.face_registered.unwrap_or(existing.face_registered);
     let profile_completed = !full_name.trim().is_empty() && !vehicle.trim().is_empty();
+
+    let new_pw_hash = if let Some(pw) = req.password.as_ref().map(|s| s.trim()).filter(|s| s.len() >= 4) {
+        Some(hash_password(pw).map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e })),
+            )
+        })?)
+    } else {
+        None
+    };
+
+    // Safely resolve duplicate mobile_number if user first signed in via Email OTP and had an older phone row
+    let conflicting: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT id FROM users WHERE mobile_number = $1 AND id <> $2 LIMIT 1",
+    )
+    .bind(&mobile)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal_err)?;
+
+    if let Some((other_id,)) = conflicting {
+        // Reassign contacts & trips from older duplicate phone record into this active session and remove duplicate
+        let _ = sqlx::query("UPDATE emergency_contacts SET user_id = $1 WHERE user_id = $2")
+            .bind(user_id)
+            .bind(other_id)
+            .execute(&state.pool)
+            .await;
+        let _ = sqlx::query("UPDATE trips SET user_id = $1 WHERE user_id = $2")
+            .bind(user_id)
+            .bind(other_id)
+            .execute(&state.pool)
+            .await;
+        let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(other_id)
+            .execute(&state.pool)
+            .await;
+    }
+
+    let final_pw_hash = new_pw_hash.unwrap_or(existing.password_hash);
 
     let updated: User = sqlx::query_as::<_, User>(
         r#"
@@ -355,8 +557,9 @@ pub async fn update_profile(
             vehicle_model = $7,
             avatar_index = $8,
             face_registered = $9,
-            profile_completed = $10
-        WHERE id = $11
+            profile_completed = $10,
+            password_hash = $11
+        WHERE id = $12
         RETURNING *
         "#,
     )
@@ -370,6 +573,7 @@ pub async fn update_profile(
     .bind(avatar_index)
     .bind(face_registered)
     .bind(profile_completed)
+    .bind(final_pw_hash)
     .bind(user_id)
     .fetch_one(&state.pool)
     .await

@@ -229,6 +229,157 @@ class RustJevApiService {
     return null;
   }
 
+  Future<Map<String, dynamic>> loginWithPassword({
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/login'),
+            headers: _headers,
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['token'] != null) {
+        _jwtToken = data['token'] as String?;
+        return {'ok': true, ...data};
+      }
+      return {
+        'ok': false,
+        'error': data['error'] ?? 'Invalid email/mobile or password.',
+      };
+    } catch (_) {
+      return {
+        'ok': false,
+        'error': 'Cannot reach server. Check your internet connection.',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> forgotPasswordSendOtp({
+    required String identifier,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/forgot-password/send-otp'),
+            headers: _headers,
+            body: jsonEncode({'identifier': identifier.trim()}),
+          )
+          .timeout(const Duration(seconds: 14));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && (data['sent'] as bool? ?? false)) {
+        return {
+          'sent': true,
+          'message': data['message'] ?? '6-digit Reset OTP sent!',
+        };
+      }
+      return {
+        'sent': false,
+        'error': data['error'] ?? 'Could not send password reset OTP.',
+      };
+    } catch (_) {
+      return {
+        'sent': false,
+        'error': 'Cannot reach server. Check your internet connection.',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> forgotPasswordReset({
+    required String identifier,
+    required String otpCode,
+    required String newPassword,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/forgot-password/reset'),
+            headers: _headers,
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              'otp_code': otpCode.trim(),
+              'new_password': newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['token'] != null) {
+        _jwtToken = data['token'] as String?;
+        return {'ok': true, ...data};
+      }
+      return {
+        'ok': false,
+        'error': data['error'] ?? 'Unable to reset password.',
+      };
+    } catch (_) {
+      return {
+        'ok': false,
+        'error': 'Cannot reach server. Check your internet connection.',
+      };
+    }
+  }
+
+  Future<({bool ok, String? error, Map<String, dynamic>? user})>
+      updateDriverProfileChecked({
+    String? fullName,
+    String? mobileNumber,
+    String? email,
+    String? password,
+    String? vehicleType,
+    String? vehicleModel,
+    String? vehicleNumber,
+    String? bloodGroup,
+    int? avatarIndex,
+    bool? faceRegistered,
+  }) async {
+    if (_jwtToken == null) {
+      return (ok: false, error: 'Session expired. Please sign in again.', user: null);
+    }
+    try {
+      final res = await http
+          .put(
+            Uri.parse('$baseUrl/api/profile'),
+            headers: _headers,
+            body: jsonEncode({
+              if (fullName != null) 'full_name': fullName,
+              if (mobileNumber != null)
+                'mobile_number': mobileNumber.replaceAll(RegExp(r'\s+'), ''),
+              if (email != null) 'email': email,
+              if (password != null && password.trim().isNotEmpty)
+                'password': password.trim(),
+              if (vehicleType != null) 'vehicle_type': vehicleType,
+              if (vehicleModel != null) 'vehicle_model': vehicleModel,
+              if (vehicleNumber != null) 'vehicle_number': vehicleNumber,
+              if (bloodGroup != null) 'blood_group': bloodGroup,
+              if (avatarIndex != null) 'avatar_index': avatarIndex,
+              if (faceRegistered != null) 'face_registered': faceRegistered,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200) {
+        return (ok: true, error: null, user: body);
+      }
+      return (
+        ok: false,
+        error: body['error']?.toString() ?? 'Could not save profile details.',
+        user: null,
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        error: 'Network error while saving profile. Please try again.',
+        user: null,
+      );
+    }
+  }
+
   Future<Map<String, dynamic>?> loginDriver({
     required String mobileNumber,
   }) async {

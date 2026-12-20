@@ -1,10 +1,74 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
 import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+
+/// Live InputFormatter that forces every letter in Vehicle Registration Number to UPPERCASE
+/// as the user types (e.g. `tn09dk4582` -> `TN09DK4582` / `TN 09 DK 4582`), disallowing lowercase & invalid symbols.
+class _UpperCaseIndianRtoFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final cleaned = newValue.text
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9 ]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ');
+    return TextEditingValue(
+      text: cleaned,
+      selection: TextSelection.collapsed(offset: cleaned.length),
+    );
+  }
+}
+
+/// Validates an authentic Indian RTO or Bharat (BH) Series Vehicle Registration Number.
+/// Returns `null` if valid, or a clear user-facing error message if invalid.
+String? _validateIndianVehicleRegistration(String? raw) {
+  final compact = (raw ?? '').toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  if (compact.isEmpty) {
+    return 'Enter vehicle registration number (e.g. TN 09 AB 1234)';
+  }
+  const validStates = <String>{
+    'AN', 'AP', 'AR', 'AS', 'BR', 'CG', 'CH', 'DD', 'DL', 'DN', 'GA', 'GJ',
+    'HP', 'HR', 'JH', 'JK', 'KA', 'KL', 'LA', 'LD', 'MH', 'ML', 'MN', 'MP',
+    'MZ', 'NL', 'OD', 'OR', 'PB', 'PY', 'RJ', 'SK', 'TN', 'TR', 'TS', 'TG',
+    'UK', 'UP', 'WB',
+  };
+
+  // Bharat Series: 24 BH 1234 AA
+  final bhMatch = RegExp(r'^(\d{2})BH(\d{4})([A-Z]{1,2})$').firstMatch(compact);
+  if (bhMatch != null) {
+    if (bhMatch.group(2) == '0000') {
+      return 'Registration digits cannot be 0000';
+    }
+    return null;
+  }
+
+  // Official State RTO Format: [STATE 2A][RTO 1-2D][SERIES 1-3A][NUM 4D]
+  final rtoMatch =
+      RegExp(r'^([A-Z]{2})(\d{1,2})([A-Z]{1,3})(\d{4})$').firstMatch(compact);
+  if (rtoMatch == null) {
+    return 'Invalid Registration No.! Use CAPS RTO format (e.g. TN 09 AB 1234)';
+  }
+  final state = rtoMatch.group(1)!;
+  final district = int.tryParse(rtoMatch.group(2)!) ?? 0;
+  final num4 = rtoMatch.group(4)!;
+  if (!validStates.contains(state)) {
+    return '"$state" is not a valid Indian State RTO code (e.g. TN, KA, KL, DL)';
+  }
+  if (district <= 0) {
+    return 'District RTO code cannot be 00 (e.g. TN 09 AB 1234)';
+  }
+  if (num4 == '0000') {
+    return 'Last 4 digits must be between 0001 and 9999';
+  }
+  return null;
+}
 
 /// 04 - User Details & Vehicle Setup Screen
 class UserDetailsSetupScreen extends StatefulWidget {
@@ -32,10 +96,12 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _mobileCtrl;
   late final TextEditingController _emailCtrl;
+  late final TextEditingController _passwordCtrl;
   late final TextEditingController _regCtrl;
   late final TextEditingController _modelCtrl;
   late String _vehicleType;
   late int _avatarIndex;
+  bool _obscurePw = true;
 
   static const _vehicleTypes = [
     'Electric Sedan',
@@ -59,7 +125,8 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     _nameCtrl = TextEditingController(text: p.fullName);
     _mobileCtrl = TextEditingController(text: p.mobile);
     _emailCtrl = TextEditingController(text: p.email);
-    _regCtrl = TextEditingController(text: p.vehicleNumber);
+    _passwordCtrl = TextEditingController();
+    _regCtrl = TextEditingController(text: p.vehicleNumber.toUpperCase());
     _modelCtrl = TextEditingController(text: p.vehicleModel);
     _vehicleType = _vehicleTypes.contains(p.vehicleType) ? p.vehicleType : _vehicleTypes.first;
     _avatarIndex = p.avatarIndex;
@@ -70,6 +137,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     _nameCtrl.dispose();
     _mobileCtrl.dispose();
     _emailCtrl.dispose();
+    _passwordCtrl.dispose();
     _regCtrl.dispose();
     _modelCtrl.dispose();
     super.dispose();
@@ -80,10 +148,13 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
   Future<void> _saveAndContinue() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSaving = true);
-    await widget.appState.updateProfile(
+    final res = await widget.appState.updateProfile(
       fullName: _nameCtrl.text.trim(),
       mobile: _mobileCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
+      password: _passwordCtrl.text.trim().isEmpty
+          ? null
+          : _passwordCtrl.text.trim(),
       vehicleType: _vehicleType,
       vehicleNumber: _regCtrl.text.trim().toUpperCase(),
       vehicleModel: _modelCtrl.text.trim(),
@@ -91,8 +162,21 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     );
     if (!mounted) return;
     setState(() => _isSaving = false);
+    if (!res.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.dangerRed,
+          content: Text(res.error ?? 'Could not save driver profile.'),
+        ),
+      );
+      return;
+    }
+    _regCtrl.text = widget.appState.profile.vehicleNumber;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Driver & Vehicle details saved!')),
+      const SnackBar(
+        backgroundColor: Color(0xFF065F46),
+        content: Text('Driver & Vehicle details verified and saved!'),
+      ),
     );
     widget.onNext();
   }
@@ -360,6 +444,47 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                   return !val.contains('@') ? 'Enter valid email' : null;
                                 },
                               ),
+                              const SizedBox(height: 14),
+                              _fieldLabel(
+                                widget.isEditMode
+                                    ? 'New Password (Optional — leave blank to keep current)'
+                                    : 'Create Account Password (min 6 chars)',
+                              ),
+                              TextFormField(
+                                controller: _passwordCtrl,
+                                obscureText: _obscurePw,
+                                decoration: _fieldDecoration(
+                                  hint: widget.isEditMode
+                                      ? 'Leave blank to keep existing password'
+                                      : 'Set password for direct login',
+                                  icon: Icons.lock_outline_rounded,
+                                ).copyWith(
+                                  suffixIcon: IconButton(
+                                    onPressed: () =>
+                                        setState(() => _obscurePw = !_obscurePw),
+                                    icon: Icon(
+                                      _obscurePw
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      size: 19,
+                                      color: AppColors.navyMuted,
+                                    ),
+                                  ),
+                                ),
+                                validator: (v) {
+                                  final val = (v ?? '').trim();
+                                  if (widget.isEditMode && val.isEmpty) {
+                                    return null;
+                                  }
+                                  if (!widget.isEditMode && val.isEmpty) {
+                                    return null;
+                                  }
+                                  if (val.length < 6) {
+                                    return 'Password must be at least 6 characters';
+                                  }
+                                  return null;
+                                },
+                              ),
                             ],
                           ),
                         ),
@@ -404,17 +529,24 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                     (v == null || v.trim().isEmpty) ? 'Enter vehicle model' : null,
                               ),
                               const SizedBox(height: 14),
-                              _fieldLabel('Vehicle Registration Number'),
+                              _fieldLabel('Vehicle Registration Number (CAPS RTO Format)'),
                               TextFormField(
                                 controller: _regCtrl,
                                 textCapitalization: TextCapitalization.characters,
+                                inputFormatters: [
+                                  _UpperCaseIndianRtoFormatter(),
+                                  LengthLimitingTextInputFormatter(14),
+                                ],
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.0,
+                                  color: AppColors.navyDark,
+                                ),
                                 decoration: _fieldDecoration(
-                                  hint: 'e.g. TN 09 DK 4582',
+                                  hint: 'TN 09 AB 1234',
                                   icon: Icons.pin_outlined,
                                 ),
-                                validator: (v) => (v == null || v.trim().length < 5)
-                                    ? 'Enter valid registration number'
-                                    : null,
+                                validator: _validateIndianVehicleRegistration,
                               ),
                             ],
                           ),

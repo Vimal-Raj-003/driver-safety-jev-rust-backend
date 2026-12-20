@@ -487,8 +487,10 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
+  bool _isPasswordLoginMode = true; // true = Email/Mobile + Password, false = WhatsApp/Email OTP
   bool _useEmail = false;
   bool _otpSent = false;
+  bool _obscurePassword = true;
   bool _isLoading = false;
   String? _statusError;
   String _countryFlag = '🇮🇳';
@@ -503,11 +505,15 @@ class _AuthScreenState extends State<AuthScreen> {
     (flag: '🇦🇺', code: '+61', name: 'Australia'),
   ];
 
+  final _identifierCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
   final _contactCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
 
   @override
   void dispose() {
+    _identifierCtrl.dispose();
+    _passwordCtrl.dispose();
     _contactCtrl.dispose();
     _otpCtrl.dispose();
     super.dispose();
@@ -517,6 +523,37 @@ class _AuthScreenState extends State<AuthScreen> {
     final raw = _contactCtrl.text.trim();
     if (_useEmail) return raw;
     return raw.startsWith('+') ? raw : '$_countryCode $raw';
+  }
+
+  Future<void> _submitPasswordLogin() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isLoading = true;
+      _statusError = null;
+    });
+    final res = await widget.appState.signInWithPassword(
+      identifier: _identifierCtrl.text.trim(),
+      password: _passwordCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (!res.ok) {
+      setState(() => _statusError = res.message);
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF065F46),
+        content: Text(res.message),
+      ),
+    );
+    if (res.needsProfileSetup) {
+      widget.onStartSetupWizard();
+    } else {
+      widget.onLoginSuccess();
+    }
   }
 
   Future<void> _sendOtpOrContinue() async {
@@ -548,12 +585,6 @@ class _AuthScreenState extends State<AuthScreen> {
         _isLoading = false;
         _statusError = res.message;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.dangerRed,
-          content: Text(res.message),
-        ),
-      );
     }
   }
 
@@ -577,12 +608,6 @@ class _AuthScreenState extends State<AuthScreen> {
 
     if (!res.ok) {
       setState(() => _statusError = res.message);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.dangerRed,
-          content: Text(res.message),
-        ),
-      );
       return;
     }
 
@@ -632,7 +657,7 @@ class _AuthScreenState extends State<AuthScreen> {
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final topGap = (constraints.maxHeight * 0.06).clamp(22.0, 48.0);
+                final topGap = (constraints.maxHeight * 0.045).clamp(16.0, 40.0);
                 return SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(horizontal: 26),
                   child: ConstrainedBox(
@@ -645,185 +670,362 @@ class _AuthScreenState extends State<AuthScreen> {
                           SizedBox(height: topGap),
                           Image.asset(
                             'assets/images/driveguard_logo_transparent.png',
-                            width: 215,
-                            height: 112,
+                            width: 205,
+                            height: 104,
                             fit: BoxFit.contain,
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 12),
                           Text(
-                            _useEmail ? 'Email OTP Login' : 'WhatsApp OTP Login',
+                            _isPasswordLoginMode
+                                ? 'Welcome Back!'
+                                : (_useEmail ? 'Email OTP Login' : 'WhatsApp OTP Login'),
                             style: const TextStyle(
-                              fontSize: 27,
+                              fontSize: 26,
                               fontWeight: FontWeight.w800,
                               color: AppColors.navyDark,
                               letterSpacing: -0.5,
                             ),
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 4),
                           Text(
-                            _useEmail
-                                ? 'Receive a 6-digit OTP on your email,\nthen enter and save your driver details.'
-                                : 'Receive a 6-digit OTP on WhatsApp,\nthen enter and save your driver details.',
+                            _isPasswordLoginMode
+                                ? 'Sign in with your registered Email / Mobile & Password'
+                                : 'New or returning user? Verify 6-digit OTP to continue',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
-                              fontSize: 14,
-                              height: 1.4,
+                              fontSize: 13.5,
+                              height: 1.35,
                               fontWeight: FontWeight.w500,
                               color: Color(0xFF475569),
                             ),
                           ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 18),
 
-                          // Segmented Switcher: WhatsApp | Email
-                          Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 260),
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryBlue.withValues(alpha: 0.09),
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: GestureDetector(
-                                        onTap: () => setState(() {
-                                          _useEmail = false;
-                                          _otpSent = false;
-                                          _statusError = null;
-                                          _contactCtrl.clear();
-                                          _otpCtrl.clear();
-                                        }),
-                                        child: AnimatedContainer(
-                                          duration: const Duration(milliseconds: 200),
-                                          padding: const EdgeInsets.symmetric(vertical: 10),
-                                          decoration: BoxDecoration(
-                                            color: !_useEmail ? Colors.white : Colors.transparent,
-                                            borderRadius: BorderRadius.circular(20),
-                                            boxShadow: !_useEmail ? AppColors.softCardShadow : null,
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              'WhatsApp',
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: !_useEmail ? FontWeight.w800 : FontWeight.w600,
-                                                color: !_useEmail ? const Color(0xFF16A34A) : AppColors.navyMuted,
-                                              ),
-                                            ),
+                          // Top Mode Toggle: Password Sign In | OTP Sign In / Sign Up
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryBlue.withValues(alpha: 0.09),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () => setState(() {
+                                      _isPasswordLoginMode = true;
+                                      _statusError = null;
+                                    }),
+                                    child: AnimatedContainer(
+                                      duration: const Duration(milliseconds: 180),
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: _isPasswordLoginMode ? Colors.white : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(20),
+                                        boxShadow: _isPasswordLoginMode ? AppColors.softCardShadow : null,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'Password Login',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: _isPasswordLoginMode ? FontWeight.w800 : FontWeight.w600,
+                                            color: _isPasswordLoginMode ? AppColors.primaryBlue : AppColors.navyMuted,
                                           ),
                                         ),
                                       ),
                                     ),
-                                    Expanded(
-                                      child: GestureDetector(
-                                        onTap: () => setState(() {
-                                          _useEmail = true;
-                                          _otpSent = false;
-                                          _statusError = null;
-                                          _contactCtrl.clear();
-                                          _otpCtrl.clear();
-                                        }),
-                                        child: AnimatedContainer(
-                                          duration: const Duration(milliseconds: 200),
-                                          padding: const EdgeInsets.symmetric(vertical: 10),
-                                          decoration: BoxDecoration(
-                                            color: _useEmail ? Colors.white : Colors.transparent,
-                                            borderRadius: BorderRadius.circular(20),
-                                            boxShadow: _useEmail ? AppColors.softCardShadow : null,
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              'Email',
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: _useEmail ? FontWeight.w800 : FontWeight.w600,
-                                                color: _useEmail ? AppColors.primaryBlue : AppColors.navyMuted,
-                                              ),
-                                            ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () => setState(() {
+                                      _isPasswordLoginMode = false;
+                                      _statusError = null;
+                                    }),
+                                    child: AnimatedContainer(
+                                      duration: const Duration(milliseconds: 180),
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: !_isPasswordLoginMode ? Colors.white : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(20),
+                                        boxShadow: !_isPasswordLoginMode ? AppColors.softCardShadow : null,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'OTP / Sign Up',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: !_isPasswordLoginMode ? FontWeight.w800 : FontWeight.w600,
+                                            color: !_isPasswordLoginMode ? const Color(0xFF16A34A) : AppColors.navyMuted,
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ],
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 18),
 
-                          // Input Field: Email or WhatsApp Mobile Number
-                          if (_useEmail)
+                          if (_isPasswordLoginMode) ...[
                             _CleanPillInput(
-                              controller: _contactCtrl,
-                              hintText: 'Enter your email address',
-                              icon: Icons.mail_outline_rounded,
-                              keyboardType: TextInputType.emailAddress,
+                              controller: _identifierCtrl,
+                              hintText: 'Email Address or Mobile Number',
+                              icon: Icons.person_outline_rounded,
                               validator: (v) {
                                 final val = (v ?? '').trim();
-                                if (!val.contains('@') || !val.contains('.')) {
-                                  return 'Enter a valid email address';
-                                }
-                                return null;
-                              },
-                            )
-                          else
-                            _PhonePillInput(
-                              controller: _contactCtrl,
-                              flag: _countryFlag,
-                              countryCode: _countryCode,
-                              countryOptions: _countryOptions,
-                              onCountryChanged: (flag, code) {
-                                setState(() {
-                                  _countryFlag = flag;
-                                  _countryCode = code;
-                                  _otpSent = false;
-                                });
-                              },
-                              validator: (v) {
-                                final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                                if (digits.length < 7) {
-                                  return 'Enter your WhatsApp mobile number';
+                                if (val.length < 5) {
+                                  return 'Enter your registered email or mobile number';
                                 }
                                 return null;
                               },
                             ),
-
-                          // 4-Box OTP Verification (shown after tapping Send OTP)
-                          if (_otpSent) ...[
-                            const SizedBox(height: 22),
-                            _OtpBoxesInput(
-                              controller: _otpCtrl,
-                              onResend: _sendOtpOrContinue,
+                            const SizedBox(height: 13),
+                            TextFormField(
+                              controller: _passwordCtrl,
+                              obscureText: _obscurePassword,
+                              validator: (v) => (v == null || v.isEmpty)
+                                  ? 'Enter your password'
+                                  : null,
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.navyDark,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Enter your password',
+                                hintStyle: const TextStyle(
+                                  fontSize: 14.5,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                                filled: true,
+                                fillColor: Colors.white.withValues(alpha: 0.96),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 16,
+                                ),
+                                prefixIcon: const Padding(
+                                  padding: EdgeInsets.only(left: 14, right: 10),
+                                  child: Icon(
+                                    Icons.lock_outline_rounded,
+                                    color: AppColors.navyMuted,
+                                    size: 21,
+                                  ),
+                                ),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 44,
+                                  minHeight: 24,
+                                ),
+                                suffixIcon: IconButton(
+                                  onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
+                                    size: 20,
+                                    color: AppColors.navyMuted,
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFCBD5E1),
+                                    width: 1.1,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.primaryBlue,
+                                    width: 1.6,
+                                  ),
+                                ),
+                                errorBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.dangerRed,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                focusedErrorBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.dangerRed,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Align(
                               alignment: Alignment.centerRight,
                               child: TextButton(
-                                onPressed: _isLoading
-                                    ? null
-                                    : () => setState(() {
-                                          _otpSent = false;
-                                          _otpCtrl.clear();
-                                          _statusError = null;
-                                        }),
-                                child: Text(
-                                  _useEmail
-                                      ? 'Change Email Address'
-                                      : 'Change WhatsApp Number',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.navyMuted,
+                                onPressed: widget.onForgotPassword,
+                                child: const Text(
+                                  'Forgot Password?',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryBlue,
                                   ),
                                 ),
                               ),
                             ),
+                          ] else ...[
+                            // WhatsApp | Email sub-switcher
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 240),
+                                child: Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: GestureDetector(
+                                          onTap: () => setState(() {
+                                            _useEmail = false;
+                                            _otpSent = false;
+                                            _statusError = null;
+                                            _contactCtrl.clear();
+                                            _otpCtrl.clear();
+                                          }),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(vertical: 8),
+                                            decoration: BoxDecoration(
+                                              color: !_useEmail ? Colors.white : Colors.transparent,
+                                              borderRadius: BorderRadius.circular(17),
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                'WhatsApp',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: !_useEmail
+                                                      ? const Color(0xFF16A34A)
+                                                      : AppColors.navyMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: GestureDetector(
+                                          onTap: () => setState(() {
+                                            _useEmail = true;
+                                            _otpSent = false;
+                                            _statusError = null;
+                                            _contactCtrl.clear();
+                                            _otpCtrl.clear();
+                                          }),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(vertical: 8),
+                                            decoration: BoxDecoration(
+                                              color: _useEmail ? Colors.white : Colors.transparent,
+                                              borderRadius: BorderRadius.circular(17),
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                'Email',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: _useEmail
+                                                      ? AppColors.primaryBlue
+                                                      : AppColors.navyMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+
+                            if (_useEmail)
+                              _CleanPillInput(
+                                controller: _contactCtrl,
+                                hintText: 'Enter your email address',
+                                icon: Icons.mail_outline_rounded,
+                                keyboardType: TextInputType.emailAddress,
+                                validator: (v) {
+                                  final val = (v ?? '').trim();
+                                  if (!val.contains('@') || !val.contains('.')) {
+                                    return 'Enter a valid email address';
+                                  }
+                                  return null;
+                                },
+                              )
+                            else
+                              _PhonePillInput(
+                                controller: _contactCtrl,
+                                flag: _countryFlag,
+                                countryCode: _countryCode,
+                                countryOptions: _countryOptions,
+                                onCountryChanged: (flag, code) {
+                                  setState(() {
+                                    _countryFlag = flag;
+                                    _countryCode = code;
+                                    _otpSent = false;
+                                  });
+                                },
+                                validator: (v) {
+                                  final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                  if (digits.length < 7) {
+                                    return 'Enter your WhatsApp mobile number';
+                                  }
+                                  return null;
+                                },
+                              ),
+
+                            if (_otpSent) ...[
+                              const SizedBox(height: 20),
+                              _OtpBoxesInput(
+                                controller: _otpCtrl,
+                                onResend: _sendOtpOrContinue,
+                              ),
+                              const SizedBox(height: 4),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: _isLoading
+                                      ? null
+                                      : () => setState(() {
+                                            _otpSent = false;
+                                            _otpCtrl.clear();
+                                            _statusError = null;
+                                          }),
+                                  child: Text(
+                                    _useEmail
+                                        ? 'Change Email Address'
+                                        : 'Change WhatsApp Number',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.navyMuted,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
 
                           if (_statusError != null) ...[
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 10),
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(
@@ -849,28 +1051,67 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                           ],
 
-                          const SizedBox(height: 26),
+                          const SizedBox(height: 18),
 
                           Center(
                             child: ConstrainedBox(
                               constraints: BoxConstraints(
-                                maxWidth: _otpSent ? 290 : 255,
+                                maxWidth: _isPasswordLoginMode
+                                    ? 240
+                                    : (_otpSent ? 290 : 255),
                               ),
                               child: _PillArrowButton(
-                                label: _otpSent
-                                    ? (_useEmail
-                                        ? 'Verify Email OTP'
-                                        : 'Verify WhatsApp OTP')
-                                    : (_useEmail
-                                        ? 'Send Email OTP'
-                                        : 'Send WhatsApp OTP'),
+                                label: _isPasswordLoginMode
+                                    ? 'Sign In'
+                                    : (_otpSent
+                                        ? (_useEmail
+                                            ? 'Verify Email OTP'
+                                            : 'Verify WhatsApp OTP')
+                                        : (_useEmail
+                                            ? 'Send Email OTP'
+                                            : 'Send WhatsApp OTP')),
                                 isLoading: _isLoading,
-                                onPressed:
-                                    _otpSent ? _verifyAndSubmit : _sendOtpOrContinue,
+                                onPressed: _isPasswordLoginMode
+                                    ? _submitPasswordLogin
+                                    : (_otpSent
+                                        ? _verifyAndSubmit
+                                        : _sendOtpOrContinue),
                               ),
                             ),
                           ),
-                          const SizedBox(height: 130),
+
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            children: [
+                              Text(
+                                _isPasswordLoginMode
+                                    ? 'First time or prefer OTP? '
+                                    : 'Already set a password? ',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.navyMuted,
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () => setState(() {
+                                  _isPasswordLoginMode = !_isPasswordLoginMode;
+                                  _statusError = null;
+                                }),
+                                child: Text(
+                                  _isPasswordLoginMode
+                                      ? 'Sign Up / Login via OTP'
+                                      : 'Sign In with Password',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryBlue,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 120),
                         ],
                       ),
                     ),
@@ -889,14 +1130,18 @@ class _CleanPillInput extends StatelessWidget {
   final TextEditingController controller;
   final String hintText;
   final IconData icon;
+  final Color iconColor;
   final TextInputType? keyboardType;
+  final Widget? suffix;
   final String? Function(String?)? validator;
 
   const _CleanPillInput({
     required this.controller,
     required this.hintText,
     required this.icon,
+    this.iconColor = AppColors.navyMuted,
     this.keyboardType,
+    this.suffix,
     this.validator,
   });
 
@@ -923,9 +1168,10 @@ class _CleanPillInput extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         prefixIcon: Padding(
           padding: const EdgeInsets.only(left: 14, right: 10),
-          child: Icon(icon, color: AppColors.navyMuted, size: 21),
+          child: Icon(icon, color: iconColor, size: 21),
         ),
         prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 24),
+        suffixIcon: suffix,
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.1),
@@ -987,7 +1233,7 @@ class _OtpBoxesInputState extends State<_OtpBoxesInput> {
   }
 
   void _syncToMainController(FormFieldState<String> field) {
-    final combined = _digitCtrls.map((c) => c.text).join();
+    final combined = _digitCtrls.map((c) => c.text.trim()).join();
     widget.controller.text = combined;
     field.didChange(combined);
   }
@@ -996,9 +1242,9 @@ class _OtpBoxesInputState extends State<_OtpBoxesInput> {
   Widget build(BuildContext context) {
     return FormField<String>(
       initialValue: widget.controller.text,
-      validator: (v) {
-        final code = (v ?? widget.controller.text).trim();
-        if (code.length < 4) return 'Enter all 4 OTP digits';
+      validator: (val) {
+        final v = widget.controller.text.trim();
+        if (v.length < 4) return 'Enter all 4 OTP digits';
         return null;
       },
       builder: (field) {
@@ -1069,72 +1315,20 @@ class _OtpBoxesInputState extends State<_OtpBoxesInput> {
               ),
             ],
             const SizedBox(height: 8),
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text(
-                  'Demo OTP: 4829  •  ',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
+            GestureDetector(
+              onTap: widget.onResend,
+              child: const Text(
+                'Resend OTP',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryBlue,
                 ),
-                GestureDetector(
-                  onTap: widget.onResend,
-                  child: const Text(
-                    'Resend OTP',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryBlue,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         );
       },
-    );
-  }
-}
-
-class _AuthModeTab extends StatelessWidget {
-  final String label;
-  final bool isActive;
-  final VoidCallback onTap;
-
-  const _AuthModeTab({
-    required this.label,
-    required this.isActive,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: isActive ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: isActive ? AppColors.softCardShadow : null,
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-              color: isActive ? AppColors.primaryBlue : AppColors.navyMuted,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1516,11 +1710,20 @@ class _HighwayFooterPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// 03 - Forgot Password Screen
+/// 03 - Real Forgot Password Screen (WhatsApp / Email 6-Digit OTP Verification + Argon2 Password Reset)
 class ForgotPasswordScreen extends StatefulWidget {
+  final DriveSafeState appState;
   final VoidCallback onBack;
+  final VoidCallback onResetSuccessToHome;
+  final VoidCallback onResetSuccessToSetup;
 
-  const ForgotPasswordScreen({super.key, required this.onBack});
+  const ForgotPasswordScreen({
+    super.key,
+    required this.appState,
+    required this.onBack,
+    required this.onResetSuccessToHome,
+    required this.onResetSuccessToSetup,
+  });
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -1528,25 +1731,83 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailCtrl = TextEditingController();
-  bool _isSending = false;
-  bool _isSent = false;
+  final _idCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
+  final _newPwCtrl = TextEditingController();
+  final _confirmPwCtrl = TextEditingController();
+
+  bool _otpSent = false;
+  bool _isLoading = false;
+  bool _obscurePw = true;
+  String? _errorText;
 
   @override
   void dispose() {
-    _emailCtrl.dispose();
+    _idCtrl.dispose();
+    _otpCtrl.dispose();
+    _newPwCtrl.dispose();
+    _confirmPwCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _sendReset() async {
+  Future<void> _sendResetOtp() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSending = true);
-    await Future<void>.delayed(const Duration(milliseconds: 650));
+    setState(() {
+      _isLoading = true;
+      _errorText = null;
+    });
+    final res = await widget.appState.requestForgotPasswordOtp(
+      identifier: _idCtrl.text.trim(),
+    );
     if (!mounted) return;
     setState(() {
-      _isSending = false;
-      _isSent = true;
+      _isLoading = false;
+      if (res.sent) {
+        _otpSent = true;
+      } else {
+        _errorText = res.message;
+      }
     });
+    if (res.sent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF065F46),
+          content: Text(res.message),
+        ),
+      );
+    }
+  }
+
+  Future<void> _verifyAndResetPassword() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isLoading = true;
+      _errorText = null;
+    });
+    final res = await widget.appState.resetForgottenPassword(
+      identifier: _idCtrl.text.trim(),
+      otpCode: _otpCtrl.text.trim(),
+      newPassword: _newPwCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (!res.ok) {
+      setState(() => _errorText = res.message);
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: Color(0xFF065F46),
+        content: Text('Password reset successful! You are now signed in.'),
+      ),
+    );
+    if (res.needsProfileSetup) {
+      widget.onResetSuccessToSetup();
+    } else {
+      widget.onResetSuccessToHome();
+    }
   }
 
   @override
@@ -1555,114 +1816,169 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
+        decoration:
+            const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
         child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                IconButton(
-                  onPressed: widget.onBack,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                ),
-                const SizedBox(height: 12),
-                Center(
-                  child: Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryBlue.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      _isSent ? Icons.mark_email_read_rounded : Icons.lock_reset_rounded,
-                      size: 36,
-                      color: _isSent ? AppColors.safeGreen : AppColors.primaryBlue,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconButton(
+                    onPressed: widget.onBack,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryBlue.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        _otpSent
+                            ? Icons.verified_user_rounded
+                            : Icons.lock_reset_rounded,
+                        size: 36,
+                        color: _otpSent
+                            ? AppColors.safeGreen
+                            : AppColors.primaryBlue,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Center(
-                  child: Text(
-                    _isSent ? 'Recovery Link Sent!' : 'Forgot Password?',
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.navyDark,
+                  const SizedBox(height: 16),
+                  Center(
+                    child: Text(
+                      _otpSent ? 'Set New Password' : 'Forgot Password?',
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.navyDark,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Center(
-                  child: Text(
-                    _isSent
-                        ? 'We sent a simulated password reset link to\n${_emailCtrl.text}'
-                        : 'Enter your registered email address to receive\na password recovery link.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      height: 1.4,
-                      color: AppColors.textSecondary,
+                  const SizedBox(height: 8),
+                  Center(
+                    child: Text(
+                      _otpSent
+                          ? 'Enter the 6-digit OTP sent to ${_idCtrl.text.trim()}\nand choose your new password.'
+                          : 'Enter your registered Email address or WhatsApp mobile number to receive a 6-digit Reset OTP.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        height: 1.4,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 26),
-                if (!_isSent)
-                  Form(
-                    key: _formKey,
+                  const SizedBox(height: 24),
+                  GlassCard(
+                    padding: const EdgeInsets.all(18),
                     child: Column(
                       children: [
                         TextFormField(
-                          controller: _emailCtrl,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            hintText: 'Registered Email Address',
-                            prefixIcon: Icon(Icons.mail_outline_rounded),
+                          controller: _idCtrl,
+                          readOnly: _otpSent,
+                          decoration: InputDecoration(
+                            labelText: 'Registered Email or WhatsApp Number',
+                            hintText: 'e.g. +91 9876543210 or name@email.com',
+                            prefixIcon: const Icon(Icons.account_circle_outlined),
+                            suffixIcon: _otpSent
+                                ? TextButton(
+                                    onPressed: () => setState(() {
+                                      _otpSent = false;
+                                      _otpCtrl.clear();
+                                      _errorText = null;
+                                    }),
+                                    child: const Text('Change'),
+                                  )
+                                : null,
                           ),
-                          validator: (v) => (v == null || !v.contains('@'))
-                              ? 'Enter a valid email address'
+                          validator: (v) => (v == null || v.trim().length < 5)
+                              ? 'Enter your registered email or WhatsApp number'
                               : null,
                         ),
-                        const SizedBox(height: 20),
-                        PrimaryGradientButton(
-                          label: 'Send Reset Link',
-                          isLoading: _isSending,
-                          onPressed: _sendReset,
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  GlassCard(
-                    gradient: AppColors.safeBannerGradient,
-                    child: Column(
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.check_circle_rounded, color: AppColors.safeGreen),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Reset instructions dispatched (Simulated Demo State).',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                  color: AppColors.navyDark,
+                        if (_otpSent) ...[
+                          const SizedBox(height: 16),
+                          _OtpBoxesInput(
+                            controller: _otpCtrl,
+                            onResend: _sendResetOtp,
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _newPwCtrl,
+                            obscureText: _obscurePw,
+                            decoration: InputDecoration(
+                              labelText: 'New Password (min 6 characters)',
+                              prefixIcon: const Icon(Icons.lock_outline_rounded),
+                              suffixIcon: IconButton(
+                                onPressed: () =>
+                                    setState(() => _obscurePw = !_obscurePw),
+                                icon: Icon(
+                                  _obscurePw
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        PrimaryGradientButton(
-                          label: 'Back to Sign In',
-                          onPressed: widget.onBack,
-                        ),
+                            validator: (v) => (v == null || v.trim().length < 6)
+                                ? 'Password must be at least 6 characters'
+                                : null,
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _confirmPwCtrl,
+                            obscureText: _obscurePw,
+                            decoration: const InputDecoration(
+                              labelText: 'Confirm New Password',
+                              prefixIcon: Icon(Icons.check_circle_outline_rounded),
+                            ),
+                            validator: (v) => v != _newPwCtrl.text
+                                ? 'Passwords do not match'
+                                : null,
+                          ),
+                        ],
                       ],
                     ),
                   ),
-              ],
+                  if (_errorText != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.dangerRed.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        _errorText!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.dangerRed,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  PrimaryGradientButton(
+                    label: _otpSent
+                        ? 'Reset Password & Sign In'
+                        : 'Send 4-Digit Reset OTP',
+                    isLoading: _isLoading,
+                    onPressed:
+                        _otpSent ? _verifyAndResetPassword : _sendResetOtp,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

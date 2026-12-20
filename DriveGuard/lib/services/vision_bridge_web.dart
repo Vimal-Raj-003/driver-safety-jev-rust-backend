@@ -16,6 +16,7 @@ extension type _DriveGuardVisionJS._(JSObject _) implements JSObject {
   external void saveLocalValue(String key, String val);
   external String getLocalValue(String key);
   external void removeLocalValue(String key);
+  external void setBrowserBackGuard(bool enabled);
   external void requestLocationAccess();
   external JSPromise<JSBoolean> startDrivingMonitor();
   external void setPaused(bool paused);
@@ -131,6 +132,10 @@ class VisionBridge {
 
   static void removeLocalValue(String key) {
     _dgVision?.removeLocalValue(key);
+  }
+
+  static void setBrowserBackGuard(bool enabled) {
+    _dgVision?.setBrowserBackGuard(enabled);
   }
 
   static void requestLocationAccess() {

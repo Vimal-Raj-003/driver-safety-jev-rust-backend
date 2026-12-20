@@ -67,7 +67,8 @@ pub struct RegisterRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct LoginRequest {
-    pub mobile_number: String,
+    pub mobile_number: Option<String>,
+    pub identifier: Option<String>,
     pub password: String,
 }
 
@@ -76,12 +77,25 @@ pub struct UpdateProfileRequest {
     pub full_name: Option<String>,
     pub mobile_number: Option<String>,
     pub email: Option<String>,
+    pub password: Option<String>,
     pub vehicle_type: Option<String>,
     pub vehicle_model: Option<String>,
     pub vehicle_number: Option<String>,
     pub blood_group: Option<String>,
     pub avatar_index: Option<i32>,
     pub face_registered: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ForgotPasswordSendOtpRequest {
+    pub identifier: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ForgotPasswordResetRequest {
+    pub identifier: String,
+    pub otp_code: String,
+    pub new_password: String,
 }
 
 #[derive(Debug, Deserialize)]

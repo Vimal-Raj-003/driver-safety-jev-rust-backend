@@ -84,6 +84,8 @@ pub async fn update_telemetry(
     let mar = req.mar_value.unwrap_or(0.14);
     let perclos = req.perclos_pct.unwrap_or(0.0);
     let pitch = req.head_pitch_deg.unwrap_or(0.0);
+    let yaw = req.head_yaw_deg.unwrap_or(0.0);
+    let turn_sec = req.head_turn_back_sec.unwrap_or(0.0);
     let yawn = req.yawn_detected.unwrap_or(mar >= 0.50);
     let driver_locked = req.driver_focus_locked.unwrap_or(true);
 
@@ -142,8 +144,9 @@ pub async fn update_telemetry(
         INSERT INTO telemetry_logs
             (id, trip_id, user_id, latitude, longitude, speed_kmh, safety_mode, vision_mode,
              ambient_light_lux, eye_open_probability, ear_value, mar_value, perclos_pct,
-             head_pitch_deg, yawn_detected, driver_focus_locked, fatigue_score, is_overspeed, is_offline_synced)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, FALSE)
+             head_pitch_deg, head_yaw_deg, head_turn_back_sec, yawn_detected, driver_focus_locked,
+             fatigue_score, is_overspeed, is_offline_synced)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, FALSE)
         "#,
     )
     .bind(Uuid::new_v4())
@@ -160,6 +163,8 @@ pub async fn update_telemetry(
     .bind(mar)
     .bind(perclos)
     .bind(pitch)
+    .bind(yaw)
+    .bind(turn_sec)
     .bind(yawn)
     .bind(driver_locked)
     .bind(fatigue)

@@ -6,26 +6,26 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Deserialize)]
 pub struct JevEvaluationInput {
     pub trip_id: Option<uuid::Uuid>,
-    /// True only when Deep-Focus Lock confirms this face belongs to the Driver Seat ROI
     pub driver_focus_locked: bool,
-    /// e.g. "driver_primary_roi" vs "passenger_ignored"
     pub seat_zone: Option<String>,
-    /// Face recognition match confidence for the active driver (0.0 - 1.0)
     pub driver_face_confidence: Option<f64>,
-    /// Number of non-driver passenger faces ignored in cabin
     pub passengers_ignored: Option<i32>,
-    /// Continuous duration (seconds) driver's eyes stayed closed (EAR < 0.20)
+    /// Continuous duration (seconds) driver's eyes stayed closed while facing road
     pub eye_closed_sec: f64,
     /// Eye Aspect Ratio (Safe: 0.28 - 0.46, Closed: < 0.20)
     pub ear_value: f64,
     /// Mouth Aspect Ratio (Safe: 0.10 - 0.22, Yawn: >= 0.50)
     pub mar_value: Option<f64>,
-    /// Yawn duration in seconds (>= 1.8s = Pre-Sleep Yawn)
     pub yawn_duration_sec: Option<f64>,
-    /// Percentage of frames eyes >= 80% closed over rolling window (Danger >= 35%)
     pub perclos_pct: Option<f64>,
-    /// Head pitch angle in degrees (Nod <= -14.0, Microsleep Head Drop <= -20.0)
+    /// Vertical head nod angle in degrees (Nod <= -14.0, Microsleep Drop <= -20.0)
     pub head_pitch_deg: Option<f64>,
+    /// Horizontal head turn angle in degrees (0 = road ahead, |yaw| >= 35 = turned side/backward talking!)
+    pub head_yaw_deg: Option<f64>,
+    /// Continuous seconds driver has kept head turned backward/sideways talking
+    pub head_turn_back_sec: Option<f64>,
+    /// True if eyes disappeared from camera view ONLY because head turned backward/sideways
+    pub eyes_occluded_by_head_turn: Option<bool>,
     pub speed_kmh: Option<f64>,
     pub ambient_light_lux: Option<f64>,
     pub max_eye_roi_pixel: Option<u8>,
@@ -41,7 +41,6 @@ pub struct BeepAlarmInstruction {
     pub beep_duration_sec: u32,
     pub vibration_enabled: bool,
     pub screen_wake_prompt: String,
-    /// Seconds allowed for driver to turn off alarm & open eyes before Auto Family Call + SOS
     pub escalate_to_sos_after_sec: u32,
 }
 
@@ -59,9 +58,13 @@ pub struct JevVerificationResult {
 
 /// Core JEV Rule Verification Engine:
 /// 1. Ensures Deep-Focus Lock is on the actual Car Driver (ignores sleeping passengers).
-/// 2. Filters out normal human blinks (< 0.30s) and headlight glare false positives.
-/// 3. Evaluates the 5 physiological sleep rules (2-3s Eye Closure, EAR, PERCLOS, MAR Yawn, Head Pitch).
-/// 4. Commands 2-second Beep Alarm (`TRIGGER_BEEP_ALARM`) when sleep rules are verified!
+/// 2. ANTI-FALSE-SLEEP HEAD-TURN GUARD:
+///    - When driver turns backward/sideways to talk (`|head_yaw_deg| >= 35°` or `eyes_occluded_by_head_turn`),
+///      NEVER mistake occluded eyes for "Eyes Closed / Sleeping"!
+///    - If turned backward <= 60 seconds: suppress sleep alarm and track turn duration.
+///    - If turned backward > 60 seconds (> 1 minute!): trigger distinct `TRIGGER_TURN_FORWARD_ALARM`
+///      ("முன்னாடி திரும்புங்க! Look Forward at the Road!").
+/// 3. Evaluates the 5 physiological sleep rules when facing forward (2-3s Eye Closure, EAR, PERCLOS, MAR Yawn, Head Pitch).
 pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
     let speed = input.speed_kmh.unwrap_or(0.0);
     let safety = evaluate_safety(speed, input.ambient_light_lux, input.client_local_hour);
@@ -75,6 +78,9 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
     let yawn_sec = input.yawn_duration_sec.unwrap_or(0.0);
     let perclos = input.perclos_pct.unwrap_or(0.0);
     let pitch = input.head_pitch_deg.unwrap_or(0.0);
+    let yaw = input.head_yaw_deg.unwrap_or(0.0);
+    let turn_back_sec = input.head_turn_back_sec.unwrap_or(0.0);
+    let occluded_by_turn = input.eyes_occluded_by_head_turn.unwrap_or(false);
 
     // 1. Deep-Focus Driver Seat Guard: Never trigger alarm for a sleeping passenger!
     if !input.driver_focus_locked || seat_zone != "driver_primary_roi" || face_conf < 0.55 {
@@ -92,7 +98,7 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
                 screen_wake_prompt: String::new(),
                 escalate_to_sos_after_sec: safety.sos_countdown_sec,
             },
-            explanation: "Face outside Driver Primary ROI or low driver confidence; sleeping passengers ignored. Deep-focus scanning continues on driver.".to_string(),
+            explanation: "Face outside Driver Primary ROI or low driver confidence; sleeping passengers ignored.".to_string(),
             safety_context: safety,
         };
     }
@@ -109,6 +115,65 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         }
     }
 
+    // 2. Head-Turn / Looking-Back Analysis (Anti-False-Sleep Guard + >60s Turn-Forward Alarm!)
+    let is_head_turned_back_or_side =
+        yaw.abs() >= 35.0 || occluded_by_turn || (turn_back_sec > 0.0 && yaw.abs() >= 28.0);
+
+    if is_head_turned_back_or_side {
+        matched_rules.push(format!(
+            "HEAD_TURN_EYE_OCCLUSION_GUARD_NO_FALSE_SLEEP (yaw={:.1} deg, turn_sec={:.1}s)",
+            yaw, turn_back_sec
+        ));
+
+        if turn_back_sec > 60.0 {
+            matched_rules.push(format!(
+                "BACKWARD_HEAD_TURN_EXCEEDED_60_SEC ({:.1}s > 60.0s)",
+                turn_back_sec
+            ));
+            return JevVerificationResult {
+                jev_decision: "TRIGGER_TURN_FORWARD_ALARM".to_string(),
+                loop_state: "TURN_FORWARD_ALARM_RINGING".to_string(),
+                rules_verified_ok: true,
+                matched_rules,
+                calculated_fatigue_score: 45,
+                beep_alarm: BeepAlarmInstruction {
+                    trigger_beep_alarm: true,
+                    alarm_sound_pattern: "look_forward_road_attention_alarm".to_string(),
+                    beep_duration_sec: 2,
+                    vibration_enabled: true,
+                    screen_wake_prompt: "முன்னாடி திரும்புங்க! (Head turned back > 1 min — Look Forward at the Road!)".to_string(),
+                    escalate_to_sos_after_sec: 20,
+                },
+                explanation: format!(
+                    "Driver head turned backward/sideways (yaw {:.0}°) for {:.0}s (> 60s limit)! Triggering 'Look Forward at Road' alarm (NOT classified as sleep).",
+                    yaw, turn_back_sec
+                ),
+                safety_context: safety,
+            };
+        } else {
+            return JevVerificationResult {
+                jev_decision: "HEAD_TURNED_SUPPRESS_SLEEP_ALARM".to_string(),
+                loop_state: "MONITORING_HEAD_TURN".to_string(),
+                rules_verified_ok: true,
+                matched_rules,
+                calculated_fatigue_score: 12,
+                beep_alarm: BeepAlarmInstruction {
+                    trigger_beep_alarm: false,
+                    alarm_sound_pattern: "none".to_string(),
+                    beep_duration_sec: 0,
+                    vibration_enabled: false,
+                    screen_wake_prompt: String::new(),
+                    escalate_to_sos_after_sec: safety.sos_countdown_sec,
+                },
+                explanation: format!(
+                    "Driver turned head (yaw {:.0}°) for {:.1}s (<= 60s) to talk/glance. False eye-closed sleep alarm SUPPRESSED! Will alert only if turned > 60s.",
+                    yaw, turn_back_sec
+                ),
+                safety_context: safety,
+            };
+        }
+    }
+
     // Glare Guard check from OpenCV report (max_pixel >= 215)
     if let Some(max_px) = input.max_eye_roi_pixel {
         if max_px >= safety.glare_clamp_pixel_guard {
@@ -116,10 +181,8 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         }
     }
 
-    // Rule A: Normal blink filter (< 0.30s)
     let is_eye_narrow = input.ear_value <= safety.ear_closed_threshold;
 
-    // Rule B: Primary 2-to-3 Second Continuous Eye Closure Rule (or 1.0-1.2s in Night Strict Mode!)
     let meets_closure_duration =
         is_eye_narrow && input.eye_closed_sec >= safety.eye_closure_alarm_sec;
     if meets_closure_duration {
@@ -130,7 +193,6 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         fatigue_score += 65.0;
     }
 
-    // Rule C: Explicit 2.0s - 3.0s+ Full Microsleep Confirmation
     if is_eye_narrow && input.eye_closed_sec >= 2.0 {
         matched_rules.push(format!(
             "CRITICAL_2_TO_3_SEC_SLEEP_CONFIRMED ({:.2}s)",
@@ -139,20 +201,17 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         fatigue_score += 20.0;
     }
 
-    // Rule D: PERCLOS Eyelid Fatigue (>= 35%)
     if perclos >= safety.perclos_danger_pct {
         matched_rules.push(format!("HIGH_PERCLOS_FATIGUE ({:.1}%)", perclos));
         fatigue_score += (perclos * 0.4).min(30.0);
     }
 
-    // Rule E: Head Nodding / Neck Tone Loss (Pitch <= -14 deg / Microsleep Drop <= -20 deg)
     let severe_head_drop = pitch <= -20.0 && is_eye_narrow;
     if pitch <= safety.head_pitch_nod_deg {
         matched_rules.push(format!("HEAD_NOD_PITCH_DROP ({:.1} deg)", pitch));
         fatigue_score += if pitch <= -20.0 { 30.0 } else { 18.0 };
     }
 
-    // Rule F: Pre-Sleep Sustained Yawning (MAR >= 0.50 for >= 1.8s)
     let is_yawning = mar >= safety.mar_yawn_threshold && yawn_sec >= 1.8;
     if is_yawning {
         matched_rules.push(format!(
@@ -164,7 +223,6 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
 
     let final_fatigue = (fatigue_score.round() as i32).clamp(0, 100);
 
-    // Final JEV Judgment:
     if meets_closure_duration || severe_head_drop {
         JevVerificationResult {
             jev_decision: "TRIGGER_BEEP_ALARM".to_string(),
@@ -181,7 +239,7 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
                 escalate_to_sos_after_sec: safety.sos_countdown_sec,
             },
             explanation: format!(
-                "JEV VERIFIED SLEEP: Driver eyes closed {:.2}s (EAR {:.3}). Triggering immediate 2s Beep Alarm! Waiting {}s for driver to dismiss & open eyes, otherwise escalating to Family Call & SOS.",
+                "JEV VERIFIED SLEEP: Driver facing road with eyes closed {:.2}s (EAR {:.3}). Triggering immediate 2s Beep Alarm! Waiting {}s for driver to dismiss & open eyes, otherwise escalating to Family Call & SOS.",
                 input.eye_closed_sec, input.ear_value, safety.sos_countdown_sec
             ),
             safety_context: safety,

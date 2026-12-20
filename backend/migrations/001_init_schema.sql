@@ -97,6 +97,8 @@ ALTER TABLE telemetry_logs ADD COLUMN IF NOT EXISTS perclos_pct DOUBLE PRECISION
 ALTER TABLE telemetry_logs ADD COLUMN IF NOT EXISTS head_pitch_deg DOUBLE PRECISION NOT NULL DEFAULT 0.0;
 ALTER TABLE telemetry_logs ADD COLUMN IF NOT EXISTS yawn_detected BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE telemetry_logs ADD COLUMN IF NOT EXISTS driver_focus_locked BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE telemetry_logs ADD COLUMN IF NOT EXISTS head_yaw_deg DOUBLE PRECISION NOT NULL DEFAULT 0.0;
+ALTER TABLE telemetry_logs ADD COLUMN IF NOT EXISTS head_turn_back_sec DOUBLE PRECISION NOT NULL DEFAULT 0.0;
 
 CREATE INDEX IF NOT EXISTS idx_telemetry_trip_recorded ON telemetry_logs(trip_id, recorded_at DESC);
 
@@ -144,6 +146,8 @@ CREATE TABLE IF NOT EXISTS jev_alerts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_jev_alerts_trip_state ON jev_alerts(trip_id, loop_state, created_at DESC);
+ALTER TABLE jev_alerts ADD COLUMN IF NOT EXISTS head_yaw_deg DOUBLE PRECISION NOT NULL DEFAULT 0.0;
+ALTER TABLE jev_alerts ADD COLUMN IF NOT EXISTS head_turn_back_sec DOUBLE PRECISION NOT NULL DEFAULT 0.0;
 
 CREATE TABLE IF NOT EXISTS alert_notifications (
     id UUID PRIMARY KEY,

@@ -95,9 +95,9 @@ pub async fn evaluate_with_jev(
         r#"
         INSERT INTO jev_alerts
             (id, trip_id, user_id, driver_focus_locked, eye_closed_sec, ear_value, mar_value,
-             perclos_pct, head_pitch_deg, speed_kmh, latitude, longitude, safety_mode, vision_mode,
-             matched_rules, jev_decision, loop_state)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+             perclos_pct, head_pitch_deg, head_yaw_deg, head_turn_back_sec, speed_kmh,
+             latitude, longitude, safety_mode, vision_mode, matched_rules, jev_decision, loop_state)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
         RETURNING *
         "#,
     )
@@ -110,6 +110,8 @@ pub async fn evaluate_with_jev(
     .bind(req.mar_value.unwrap_or(0.14))
     .bind(req.perclos_pct.unwrap_or(0.0))
     .bind(req.head_pitch_deg.unwrap_or(0.0))
+    .bind(req.head_yaw_deg.unwrap_or(0.0))
+    .bind(req.head_turn_back_sec.unwrap_or(0.0))
     .bind(req.speed_kmh.unwrap_or(0.0))
     .bind(req.latitude)
     .bind(req.longitude)

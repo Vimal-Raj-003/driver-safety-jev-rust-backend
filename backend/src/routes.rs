@@ -3,6 +3,8 @@ use crate::safety::evaluate_safety;
 use crate::AppState;
 use axum::{
     extract::{Query, State},
+    http::{header, StatusCode},
+    response::IntoResponse,
     routing::{delete, get, post},
     Json, Router,
 };
@@ -17,17 +19,43 @@ pub struct SafetyQuery {
     pub hour: Option<u32>,
 }
 
+async fn asset_logo() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "image/jpeg")],
+        include_bytes!("../assets/images/driveguard_logo.jpg").as_slice(),
+    )
+}
+
+async fn asset_hero_sedan() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "image/jpeg")],
+        include_bytes!("../assets/images/hero_sedan_front.jpg").as_slice(),
+    )
+}
+
+async fn asset_highway_rear() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "image/jpeg")],
+        include_bytes!("../assets/images/highway_car_rear.jpg").as_slice(),
+    )
+}
+
 async fn health_check(State(state): State<Arc<AppState>>) -> Json<Value> {
     let db_ok = sqlx::query("SELECT 1").execute(&state.pool).await.is_ok();
     Json(json!({
         "status": if db_ok { "ok" } else { "degraded" },
         "service": "driver-safety-rust-backend",
         "database_connected": db_ok,
-        "mobile_app_preview_url": format!("{}/app", state.config.public_base_url),
+        "driveguard_mobile_app_url": format!("{}/app", state.config.public_base_url),
         "features": [
-            "interactive_mobile_view_simulator",
+            "driveguard_ui_integrated",
             "jwt_auth",
             "driver_deep_focus_seat_lock",
+            "anti_false_sleep_head_turn_occlusion_guard",
+            "one_minute_backward_head_turn_forward_alarm",
             "multi_signal_biometric_rules_ear_mar_perclos_pitch",
             "jev_closed_loop_beep_awake_reset_and_family_sos",
             "morning_vs_night_strict_safety",
@@ -48,9 +76,12 @@ async fn evaluate_safety_preview(Query(q): Query<SafetyQuery>) -> Json<Value> {
 
 pub fn create_router(state: Arc<AppState>) -> Router {
     Router::new()
-        // Interactive Mobile-View App UI
+        // DriveGuard UI + Embedded DriveGuard Image Assets
         .route("/", get(mobile_preview::mobile_app_simulator_page))
         .route("/app", get(mobile_preview::mobile_app_simulator_page))
+        .route("/assets/images/driveguard_logo.jpg", get(asset_logo))
+        .route("/assets/images/hero_sedan_front.jpg", get(asset_hero_sedan))
+        .route("/assets/images/highway_car_rear.jpg", get(asset_highway_rear))
         .route("/health", get(health_check))
         .route("/api/safety/evaluate", get(evaluate_safety_preview))
         // Auth & Driver Emergency Profile
@@ -59,7 +90,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/profile", get(user::get_profile))
         .route("/api/profile/contacts", post(user::add_contact))
         .route("/api/profile/contacts/:id", delete(user::delete_contact))
-        // Driver Deep-Focus Lock & JEV Closed-Loop Sleep Verification Engine
+        // Driver Deep-Focus Lock & JEV Closed-Loop Sleep + Head-Turn Engine
         .route("/api/driver-focus/lock", post(jev::lock_driver_focus))
         .route("/api/jev/evaluate", post(jev::evaluate_with_jev))
         .route(

@@ -6,6 +6,7 @@ COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
 
 # Build application code
+COPY assets ./assets
 COPY migrations ./migrations
 COPY src ./src
 RUN touch src/main.rs && cargo build --release

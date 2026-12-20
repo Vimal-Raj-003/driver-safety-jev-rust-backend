@@ -110,6 +110,60 @@ def main():
     assert pass_eval["verification"]["beep_alarm"]["trigger_beep_alarm"] is False
     print("Passenger Guard Passed:", pass_eval["verification"]["jev_decision"])
 
+    print("\n=== 4B. HEAD TURNED BACKWARD TALKING <= 60s (25s, EAR=0.0 occluded -> MUST NOT FALSE-SLEEP ALARM!) ===")
+    _, turn_25 = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.98,
+            "passengers_ignored": 2,
+            "eye_closed_sec": 12.0,
+            "ear_value": 0.0,
+            "head_yaw_deg": 78.0,
+            "head_turn_back_sec": 25.0,
+            "eyes_occluded_by_head_turn": True,
+            "speed_kmh": 65.0,
+            "ambient_light_lux": 120.0,
+            "client_local_hour": 14,
+            "latitude": 11.0190,
+            "longitude": 76.9585,
+        },
+        token=token,
+    )
+    assert turn_25["verification"]["jev_decision"] == "HEAD_TURNED_SUPPRESS_SLEEP_ALARM"
+    assert turn_25["verification"]["beep_alarm"]["trigger_beep_alarm"] is False
+    print("Head-Turn <=60s Anti-False-Sleep Passed:", turn_25["verification"]["jev_decision"])
+
+    print("\n=== 4C. HEAD TURNED BACKWARD > 1 MINUTE (65s -> MUST RING 'முன்னாடி திரும்புங்க!' ALARM!) ===")
+    _, turn_65 = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.98,
+            "passengers_ignored": 2,
+            "eye_closed_sec": 18.0,
+            "ear_value": 0.0,
+            "head_yaw_deg": 78.0,
+            "head_turn_back_sec": 65.0,
+            "eyes_occluded_by_head_turn": True,
+            "speed_kmh": 65.0,
+            "ambient_light_lux": 120.0,
+            "client_local_hour": 14,
+            "latitude": 11.0198,
+            "longitude": 76.9595,
+        },
+        token=token,
+    )
+    assert turn_65["verification"]["jev_decision"] == "TRIGGER_TURN_FORWARD_ALARM"
+    assert turn_65["verification"]["beep_alarm"]["trigger_beep_alarm"] is True
+    print("Head-Turn >60s Turn-Forward Alarm Passed:", turn_65["verification"]["beep_alarm"]["screen_wake_prompt"])
+
     print("\n=== 5. LOOP BRANCH A: DRIVER EYES CLOSED 2.5s -> JEV BEEP ALARM -> DRIVER TURNS OFF & WAKES UP ===")
     _, sleep1 = api_call(
         "POST",

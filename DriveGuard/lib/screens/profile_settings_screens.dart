@@ -646,28 +646,134 @@ class SettingsScreen extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 18),
+                          const Text(
+                            'Privacy, Policy & Account Data',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.navyDark,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           GlassCard(
-                            color: const Color(0xFFF8FAFC),
-                            padding: const EdgeInsets.all(14),
-                            child: const Row(
+                            color: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            child: Column(
                               children: [
-                                Icon(Icons.info_outline_rounded,
-                                    size: 20, color: AppColors.textSecondary),
-                                SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'DriveGuard Safety Shield: Front-camera eye focus, automatic Day/Night sensitivity, and zero-touch emergency family GPS dispatch are active.',
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(
+                                    Icons.privacy_tip_outlined,
+                                    color: AppColors.primaryBlue,
+                                  ),
+                                  title: const Text(
+                                    'Privacy Policy & Camera Disclosure',
+                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                                  ),
+                                  subtitle: const Text(
+                                    '100% on-device eye tracking • driveguard.vimsenterprise.com/privacy',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                  onTap: () {
+                                    showDialog<void>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        title: const Text(
+                                          'DriveGuard Privacy & Data Disclosure',
+                                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                                        ),
+                                        content: const Text(
+                                          '1. Front Camera: Used solely on-device to detect eye closure & head posture. Raw video is never recorded or uploaded.\n\n'
+                                          '2. Location (GPS): Used during active trips to measure speed and send live emergency coordinates to your chosen family contact.\n\n'
+                                          '3. Full Policy: https://driveguard.vimsenterprise.com/privacy\n'
+                                          '4. Terms: https://driveguard.vimsenterprise.com/terms',
+                                          style: TextStyle(fontSize: 13, height: 1.45),
+                                        ),
+                                        actions: [
+                                          FilledButton(
+                                            onPressed: () => Navigator.pop(ctx),
+                                            child: const Text('Got It'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                                const Divider(height: 6),
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(
+                                    Icons.delete_forever_rounded,
+                                    color: AppColors.dangerRed,
+                                  ),
+                                  title: const Text(
+                                    'Delete Account & All Personal Data',
                                     style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.textSecondary,
-                                      height: 1.35,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                      color: AppColors.dangerRed,
                                     ),
                                   ),
+                                  subtitle: const Text(
+                                    'Permanently erase profile, contacts, trips & SOS logs',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                  onTap: () async {
+                                    final confirmed = await showDialog<bool>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        title: const Text(
+                                          'Permanently Delete Account?',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.dangerRed,
+                                          ),
+                                        ),
+                                        content: const Text(
+                                          'This permanently deletes your DriveGuard profile, emergency contacts, trip logs, and SOS history. This action cannot be undone.',
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () => Navigator.pop(ctx, false),
+                                            child: const Text('Cancel'),
+                                          ),
+                                          FilledButton(
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: AppColors.dangerRed,
+                                            ),
+                                            onPressed: () => Navigator.pop(ctx, true),
+                                            child: const Text('Delete Forever'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (confirmed == true) {
+                                      final res = await appState.deleteAccountAndData();
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          backgroundColor: res.ok
+                                              ? const Color(0xFF065F46)
+                                              : AppColors.dangerRed,
+                                          content: Text(res.message),
+                                        ),
+                                      );
+                                      if (res.ok) {
+                                        onLoggedOut();
+                                      }
+                                    }
+                                  },
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
                           SizedBox(
                             width: double.infinity,
                             height: 50,

@@ -760,7 +760,7 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                                 ),
                                 const SizedBox(height: 8),
                                 const Text(
-                                  'DriveSafe uses front-camera eye landmarks to detect drowsiness. Video frames stay locally on-device.',
+                                  'DriveGuard uses front-camera eye landmarks strictly on-device to detect drowsiness. Raw video frames are never recorded or uploaded.',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 13,
@@ -770,9 +770,21 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                                 ),
                                 const SizedBox(height: 20),
                                 PrimaryGradientButton(
-                                  label: 'Grant Front Camera Access',
+                                  label: 'I Agree • Grant Camera Access',
                                   icon: Icons.videocam_rounded,
                                   onPressed: () => widget.appState.setCameraPermission(true),
+                                ),
+                                const SizedBox(height: 10),
+                                TextButton(
+                                  onPressed: widget.onNext,
+                                  child: const Text(
+                                    'Skip for now • Verify Later on Home',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.navyMuted,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),

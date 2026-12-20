@@ -621,3 +621,30 @@ fn internal_err(e: sqlx::Error) -> (StatusCode, Json<Value>) {
         Json(json!({ "error": format!("Database error: {}", e) })),
     )
 }
+
+
+/// DELETE /api/profile/account — Google Play Store Mandatory In-App Account & Data Deletion
+pub async fn delete_account(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let user_id = require_user_id(&headers, &state.config.jwt_secret)?;
+
+    let res = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal_err)?;
+
+    if res.rows_affected() == 0 {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Account not found or already deleted." })),
+        ));
+    }
+
+    Ok(Json(json!({
+        "deleted": true,
+        "message": "Your DriveGuard account, emergency contacts, trip logs, and SOS history have been permanently deleted."
+    })))
+}

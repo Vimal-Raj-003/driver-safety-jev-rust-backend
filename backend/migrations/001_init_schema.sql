@@ -184,3 +184,38 @@ CREATE TABLE IF NOT EXISTS whatsapp_otp_codes (
 
 CREATE INDEX IF NOT EXISTS idx_whatsapp_otp_phone ON whatsapp_otp_codes(phone_number, created_at DESC);
 ALTER TABLE whatsapp_otp_codes ALTER COLUMN phone_number TYPE VARCHAR(180);
+
+-- ============================================================================
+-- 9. app_remote_config (Amazon/Flipkart/Instagram-style Server-Driven UI & OTA)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS app_remote_config (
+    singleton_key VARCHAR(32) PRIMARY KEY DEFAULT 'global',
+    config_version INTEGER NOT NULL DEFAULT 1,
+    app_title VARCHAR(80) NOT NULL DEFAULT 'DriveGuard',
+    primary_color_hex VARCHAR(16) NOT NULL DEFAULT '#1E78F0',
+    accent_color_hex VARCHAR(16) NOT NULL DEFAULT '#F59E0B',
+    live_banner_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    live_banner_title VARCHAR(140) NOT NULL DEFAULT '',
+    live_banner_message TEXT NOT NULL DEFAULT '',
+    live_banner_type VARCHAR(24) NOT NULL DEFAULT 'info',
+    drowsiness_alert_subtitle TEXT NOT NULL DEFAULT 'Prolonged eye closure detected. Wake up and stay focused!',
+    distraction_alert_subtitle TEXT NOT NULL DEFAULT 'Your gaze left the forward lane while moving. Keep eyes on the road!',
+    sos_countdown_sec INTEGER NOT NULL DEFAULT 10,
+    speed_limit_day_kmh INTEGER NOT NULL DEFAULT 100,
+    speed_limit_night_kmh INTEGER NOT NULL DEFAULT 80,
+    voice_guidance_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    audio_warnings_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    auto_accident_detection BOOLEAN NOT NULL DEFAULT TRUE,
+    night_amber_ring_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    maintenance_mode BOOLEAN NOT NULL DEFAULT FALSE,
+    latest_app_version VARCHAR(32) NOT NULL DEFAULT '1.0.0',
+    min_supported_version VARCHAR(32) NOT NULL DEFAULT '1.0.0',
+    apk_download_url TEXT NOT NULL DEFAULT 'https://driveguard.vimsenterprise.com/downloads/driveguard-latest.apk',
+    release_notes TEXT NOT NULL DEFAULT 'Live safety rules & UI enhancements.',
+    ota_channel VARCHAR(32) NOT NULL DEFAULT 'production',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO app_remote_config (singleton_key)
+VALUES ('global')
+ON CONFLICT (singleton_key) DO NOTHING;

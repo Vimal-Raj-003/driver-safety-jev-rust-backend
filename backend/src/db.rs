@@ -11,7 +11,12 @@ pub async fn connect_and_migrate(database_url: &str) -> Result<PgPool, sqlx::Err
 
     let migration_sql = include_str!("../migrations/001_init_schema.sql");
     sqlx::raw_sql(migration_sql).execute(&pool).await?;
-    info!("PostgreSQL connected and all 6 safety tables verified/created.");
+    let _ = sqlx::query(
+        "ALTER TABLE whatsapp_otp_codes ADD COLUMN IF NOT EXISTS failed_attempts INT NOT NULL DEFAULT 0",
+    )
+    .execute(&pool)
+    .await;
+    info!("PostgreSQL connected and all safety tables + security columns verified.");
 
     Ok(pool)
 }

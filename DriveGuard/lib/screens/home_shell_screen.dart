@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
+import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -432,9 +433,19 @@ class HomeShellScreenState extends State<HomeShellScreen> {
             ),
             child: SafeArea(
               bottom: false,
-              child: IndexedStack(
-                index: _currentTab,
-                children: pages,
+              child: Column(
+                children: [
+                  if (widget.appState.otaSoftUpdateAvailable)
+                    _LiveOtaUpdateBanner(appState: widget.appState),
+                  if (widget.appState.shouldShowRemoteBanner)
+                    _ServerDrivenLiveBanner(appState: widget.appState),
+                  Expanded(
+                    child: IndexedStack(
+                      index: _currentTab,
+                      children: pages,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -546,6 +557,157 @@ class _BottomNavItem extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ServerDrivenLiveBanner extends StatelessWidget {
+  final DriveSafeState appState;
+
+  const _ServerDrivenLiveBanner({required this.appState});
+
+  @override
+  Widget build(BuildContext context) {
+    final type = appState.remoteBannerType.toLowerCase();
+    final Color bgColor;
+    final IconData icon;
+    if (type == 'urgent' || type == 'danger') {
+      bgColor = const Color(0xFFDC2626);
+      icon = Icons.warning_amber_rounded;
+    } else if (type == 'warning' || type == 'promo') {
+      bgColor = const Color(0xFFD97706);
+      icon = Icons.campaign_rounded;
+    } else {
+      bgColor = AppColors.primaryBlue;
+      icon = Icons.bolt_rounded;
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: bgColor.withValues(alpha: 0.25),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: Colors.white, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (appState.remoteBannerTitle.trim().isNotEmpty)
+                  Text(
+                    appState.remoteBannerTitle,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                if (appState.remoteBannerMessage.trim().isNotEmpty)
+                  Text(
+                    appState.remoteBannerMessage,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+            onPressed: appState.dismissRemoteBanner,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveOtaUpdateBanner extends StatelessWidget {
+  final DriveSafeState appState;
+
+  const _LiveOtaUpdateBanner({required this.appState});
+
+  @override
+  Widget build(BuildContext context) {
+    final isForced = appState.otaForceUpdateRequired;
+    final bgColor = isForced ? const Color(0xFFB91C1C) : const Color(0xFF0F766E);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.system_update_rounded, color: Colors.white, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isForced
+                      ? 'Required Update v${appState.otaLatestVersion}'
+                      : 'New Update v${appState.otaLatestVersion} Ready',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                ),
+                if (appState.otaReleaseNotes.trim().isNotEmpty)
+                  Text(
+                    appState.otaReleaseNotes,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 11,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            style: TextButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: bgColor,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () =>
+                VisionBridge.openExternalUrl(appState.otaApkDownloadUrl),
+            child: const Text(
+              'Update',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
       ),
     );
   }

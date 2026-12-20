@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub whatsapp_gateway_url: String,
     pub whatsapp_cloud_access_token: Option<String>,
     pub whatsapp_phone_number_id: Option<String>,
+    pub admin_config_key: Option<String>,
 }
 
 impl AppConfig {
@@ -52,6 +53,7 @@ impl AppConfig {
                 .unwrap_or_else(|_| "http://127.0.0.1:3100".to_string()),
             whatsapp_cloud_access_token: non_empty("WHATSAPP_CLOUD_ACCESS_TOKEN"),
             whatsapp_phone_number_id: non_empty("WHATSAPP_PHONE_NUMBER_ID"),
+            admin_config_key: non_empty("ADMIN_CONFIG_KEY"),
         }
     }
 }

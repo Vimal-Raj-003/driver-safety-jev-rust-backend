@@ -91,6 +91,21 @@ pub async fn send_whatsapp_otp(
         )
     })?;
 
+    // Rate-limit: max 6 WhatsApp OTP requests per phone number per hour
+    let recent_count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM whatsapp_otp_codes WHERE phone_number = $1 AND created_at > NOW() - INTERVAL '1 hour'",
+    )
+    .bind(&normalized_phone)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+    if recent_count.0 >= 6 {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "error": "Too many OTP requests. Please wait before trying again." })),
+        ));
+    }
+
     let otp_code = generate_6_digit_otp();
     let otp_id = Uuid::new_v4();
 
@@ -240,9 +255,9 @@ pub async fn verify_whatsapp_otp(
         ));
     }
 
-    let row: Option<(Uuid, String)> = sqlx::query_as(
+    let row: Option<(Uuid, String, i32)> = sqlx::query_as(
         r#"
-        SELECT id, otp_code
+        SELECT id, otp_code, COALESCE(failed_attempts, 0)
         FROM whatsapp_otp_codes
         WHERE phone_number = $1
           AND verified = FALSE
@@ -256,14 +271,29 @@ pub async fn verify_whatsapp_otp(
     .await
     .map_err(internal_db_err)?;
 
-    let (otp_id, expected_otp) = row.ok_or_else(|| {
+    let (otp_id, expected_otp, failed_attempts) = row.ok_or_else(|| {
         (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "OTP expired or not requested. Please tap Send WhatsApp OTP again." })),
         )
     })?;
 
+    if failed_attempts >= 5 {
+        let _ = sqlx::query("UPDATE whatsapp_otp_codes SET expires_at = NOW() WHERE id = $1")
+            .bind(otp_id)
+            .execute(&state.pool)
+            .await;
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "error": "Too many incorrect OTP attempts. Please request a new OTP." })),
+        ));
+    }
+
     if expected_otp != entered_otp {
+        let _ = sqlx::query("UPDATE whatsapp_otp_codes SET failed_attempts = COALESCE(failed_attempts, 0) + 1 WHERE id = $1")
+            .bind(otp_id)
+            .execute(&state.pool)
+            .await;
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Incorrect WhatsApp OTP. Please check WhatsApp and try again." })),
@@ -367,6 +397,21 @@ pub async fn send_email_otp(
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": "Enter a valid email address" })),
+        ));
+    }
+
+    // Rate-limit: max 6 Email OTP requests per email address per hour
+    let recent_count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM whatsapp_otp_codes WHERE phone_number = $1 AND created_at > NOW() - INTERVAL '1 hour'",
+    )
+    .bind(&email)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+    if recent_count.0 >= 6 {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "error": "Too many OTP requests. Please wait before trying again." })),
         ));
     }
 

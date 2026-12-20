@@ -1,4 +1,6 @@
-use crate::handlers::{dashboard, jev, mobile_preview, sos, trip, user, voice, whatsapp_auth};
+use crate::handlers::{
+    app_config, dashboard, jev, mobile_preview, sos, trip, user, voice, whatsapp_auth,
+};
 use crate::safety::evaluate_safety;
 use crate::AppState;
 use axum::{
@@ -64,7 +66,8 @@ async fn health_check(State(state): State<Arc<AppState>>) -> Json<Value> {
             "auto_family_call_and_112_sos",
             "offline_blackbox_queue_sync",
             "dead_zone_signal_lost_watchdog",
-            "live_family_openstreetmap_dashboard"
+            "live_family_openstreetmap_dashboard",
+            "server_driven_ui_and_ota_config"
         ]
     }))
 }
@@ -84,6 +87,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/assets/images/hero_sedan_front.jpg", get(asset_hero_sedan))
         .route("/assets/images/highway_car_rear.jpg", get(asset_highway_rear))
         .route("/health", get(health_check))
+        .route(
+            "/api/app-config",
+            get(app_config::get_app_config).put(app_config::update_app_config),
+        )
         .route("/api/safety/evaluate", get(evaluate_safety_preview))
         // Auth & Driver Emergency Profile (WhatsApp OTP + Email SES OTP + Zero-Default Profiles)
         .route("/whatsapp-link", get(whatsapp_auth::whatsapp_sender_link_page))
@@ -98,6 +105,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/auth/register", post(user::register))
         .route("/api/auth/login", post(user::login))
         .route("/api/profile", get(user::get_profile).put(user::update_profile))
+        .route("/api/profile/account", delete(user::delete_account))
         .route("/api/profile/contacts", post(user::add_contact))
         .route(
             "/api/profile/contacts/:id/primary",
@@ -129,6 +137,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/sos/:id/resolve", post(sos::resolve_sos))
         .route("/api/sos/history", get(sos::list_sos_history))
         .route("/api/sos/:id/public", get(sos::get_public_incident))
+        // Google Play Store Compliance Pages (Privacy Policy, Terms, Web Account Deletion)
+        .route("/privacy", get(dashboard::privacy_policy_page))
+        .route("/terms", get(dashboard::terms_of_service_page))
+        .route("/delete-account", get(dashboard::delete_account_web_page))
         // Live Family Monitoring & Emergency SOS Map Pages (OpenStreetMap)
         .route("/monitor/:trip_id", get(dashboard::live_family_monitor_page))
         .route("/track/:incident_id", get(dashboard::emergency_sos_track_page))

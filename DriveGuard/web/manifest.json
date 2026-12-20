@@ -1,11 +1,11 @@
 {
-    "name": "drivesafe_app",
-    "short_name": "drivesafe_app",
+    "name": "DriveGuard — AI Driver Safety",
+    "short_name": "DriveGuard",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0F172A",
+    "theme_color": "#1E78F0",
+    "description": "AI Driver Drowsiness Detection, Real-Time Road Monitoring & Emergency Family SOS.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

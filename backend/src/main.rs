@@ -13,7 +13,8 @@ use crate::config::AppConfig;
 use sqlx::PgPool;
 use std::sync::Arc;
 use tokio::net::TcpListener;
-use tower_http::cors::{Any, CorsLayer};
+use axum::http::{header, HeaderValue, Method};
+use tower_http::cors::CorsLayer;
 use tracing::info;
 
 pub struct AppState {
@@ -45,9 +46,21 @@ async fn main() {
     let state = Arc::new(AppState { pool, config });
 
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+        .allow_origin([
+            HeaderValue::from_static("https://driveguard.vimsenterprise.com"),
+            HeaderValue::from_static("https://driveguard.194-164-148-104.sslip.io"),
+            HeaderValue::from_static("http://127.0.0.1:8080"),
+            HeaderValue::from_static("http://localhost:3000"),
+            HeaderValue::from_static("http://localhost:8080"),
+        ])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT]);
 
     let app = routes::create_router(state).layer(cors);
 

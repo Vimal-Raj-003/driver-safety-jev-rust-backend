@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
-import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -18,12 +17,14 @@ class NavigationRouteScreen extends StatefulWidget {
   final DriveSafeState appState;
   final VoidCallback onBack;
   final VoidCallback onOpenSettings;
+  final Widget? topSwitcher;
 
   const NavigationRouteScreen({
     super.key,
     required this.appState,
     required this.onBack,
     required this.onOpenSettings,
+    this.topSwitcher,
   });
 
   @override
@@ -40,6 +41,29 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   int _baseMin = 12;
   String _turnInstruction = 'Turn Right';
   String _turnDistance = 'in 500 m';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.appState.isMiniMapVisible) {
+      _destName = widget.appState.activeNavDestination;
+      _turnInstruction = widget.appState.activeNavTurn;
+      _turnDistance = widget.appState.activeNavDistance;
+      _stage = _MapFlowStage.navigating;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncNavSession();
+    });
+  }
+
+  void _syncNavSession() {
+    widget.appState.startNavigationSession(
+      destination: _destName,
+      turn: _turnInstruction,
+      distance: _turnDistance,
+      eta: '$_baseMin min',
+    );
+  }
 
   static const _presets = [
     (name: 'OMR Tech Corridor', km: '5.8', min: 12, turn: 'Turn Right', dist: 'in 500 m'),
@@ -66,6 +90,7 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
       _selectedWayIdx = 0;
       _stage = _MapFlowStage.pinConfirm;
     });
+    _syncNavSession();
   }
 
   void _openDestinationSheet() {
@@ -257,7 +282,11 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                             Row(
                               children: [
                                 InkWell(
-                                  onTap: widget.onBack,
+                                  onTap: () {
+                                    _syncNavSession();
+                                    widget.appState.minimizeNavigationMap();
+                                    widget.onBack();
+                                  },
                                   borderRadius: BorderRadius.circular(20),
                                   child: Container(
                                     width: 40,
@@ -324,6 +353,10 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                                 ),
                               ],
                             ),
+                            if (widget.topSwitcher != null) ...[
+                              const SizedBox(height: 12),
+                              widget.topSwitcher!,
+                            ],
                             const SizedBox(height: 12),
 
                             // Stage 1: "Where to?" Search Bar (hidden once destination selected)
@@ -843,6 +876,21 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                         ),
                       ),
                     ),
+                    // Always-Visible 3-Color Floating Side Speed Toggle Pill (on top of Stack)
+                    Positioned(
+                      right: 14,
+                      top: constraints.maxHeight * 0.42,
+                      child: _MapSideSpeedPill(
+                        speedKmh: widget.appState.currentSpeedKmh,
+                        speedLimit: widget.appState.speedLimitKmh,
+                        onTapCycleDemo: () {
+                          final cur = widget.appState.currentSpeedKmh;
+                          // Cycle through all 3 speed color stages: Safe (Green) -> Moderate (Amber) -> Overspeed (Red)
+                          final next = cur <= 60 ? 74 : (cur <= 80 ? 96 : 52);
+                          widget.appState.setSimulatedSpeed(next);
+                        },
+                      ),
+                    ),
                   ],
                 ),
               );
@@ -850,6 +898,108 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _MapSideSpeedPill extends StatelessWidget {
+  final int speedKmh;
+  final int speedLimit;
+  final VoidCallback onTapCycleDemo;
+
+  const _MapSideSpeedPill({
+    required this.speedKmh,
+    required this.speedLimit,
+    required this.onTapCycleDemo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // 3 Speed Stages -> 3 Colors: Green (<=60), Amber (61..limit), Red (>limit)
+    final Color stageColor;
+    final String stageLabel;
+    if (speedKmh > speedLimit) {
+      stageColor = AppColors.dangerRed;
+      stageLabel = 'OVER';
+    } else if (speedKmh > 60) {
+      stageColor = AppColors.warningAmber;
+      stageLabel = 'FAST';
+    } else {
+      stageColor = AppColors.safeGreen;
+      stageLabel = 'SAFE';
+    }
+
+    return Tooltip(
+      message: 'Live Speed (Tap to preview 3 color stages)',
+      child: GestureDetector(
+        onTap: onTapCycleDemo,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          width: 62,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          decoration: BoxDecoration(
+            color: stageColor,
+            borderRadius: BorderRadius.circular(32),
+            border: Border.all(color: Colors.white, width: 2.5),
+            boxShadow: [
+              BoxShadow(
+                color: stageColor.withValues(alpha: 0.42),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '$speedKmh',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 21,
+                  height: 1.0,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'km/h',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  stageLabel,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1135,7 +1285,7 @@ class SafetyCenterTabScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Nearby Emergency Assistance (Live GPS)',
+                'Nearby Emergency Assistance (Mock GPS)',
                 style: TextStyle(
                   fontSize: 17.5,
                   fontWeight: FontWeight.w800,
@@ -1179,15 +1329,10 @@ class SafetyCenterTabScreen extends StatelessWidget {
                         FilledButton.tonal(
                           onPressed: () {
                             Navigator.pop(ctx);
-                            VisionBridge.startEmergencyCall(
-                              phone: place.phone,
-                              contactName: place.name,
-                              dialNativeSheet: true,
-                            );
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
-                                  'Calling ${place.name} (${place.phone})...',
+                                  'Simulated Call dialing ${place.name} (${place.phone})...',
                                 ),
                               ),
                             );
@@ -1442,7 +1587,7 @@ class SafetyCenterTabScreen extends StatelessWidget {
 
           // Interactive Safety Alert Simulations Panel
           const Text(
-            'Quick Emergency & Safety Alert Actions',
+            'Test Safety Alert Screens (Simulated Demo)',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w800,

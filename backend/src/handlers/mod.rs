@@ -1,3 +1,4 @@
+pub mod app_config;
 pub mod dashboard;
 pub mod jev;
 pub mod mobile_preview;

@@ -4,6 +4,7 @@ import '../models/app_models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import 'navigation_safety_screens.dart';
 
 /// 08 - Driving Mode (Combines Image 1 Screen #5 Speedometer 72 km/h & Screen #6 Driver Monitoring)
 class DrivingModeScreen extends StatefulWidget {
@@ -100,7 +101,14 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
       builder: (context, _) {
         final s = widget.appState;
         return Scaffold(
-          body: _viewIndex == 0 ? _buildMonitoringView(s) : _buildSpeedometerView(s),
+          body: _viewIndex == 0
+              ? _buildMonitoringView(s)
+              : NavigationRouteScreen(
+                  appState: s,
+                  onBack: widget.onBack,
+                  onOpenSettings: widget.onOpenSettings,
+                  topSwitcher: _buildModeSegmentedToggle(),
+                ),
         );
       },
     );

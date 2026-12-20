@@ -690,7 +690,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           Text(
                             _isPasswordLoginMode
                                 ? 'Sign in with your registered Email / Mobile & Password'
-                                : 'New or returning user? Verify 6-digit OTP to continue',
+                                : 'New or returning user? Verify 4-digit OTP to continue',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 13.5,
@@ -1865,8 +1865,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   Center(
                     child: Text(
                       _otpSent
-                          ? 'Enter the 6-digit OTP sent to ${_idCtrl.text.trim()}\nand choose your new password.'
-                          : 'Enter your registered Email address or WhatsApp mobile number to receive a 6-digit Reset OTP.',
+                          ? 'Enter the 4-digit OTP sent to ${_idCtrl.text.trim()}\nand choose your new password.'
+                          : 'Enter your registered Email address or WhatsApp mobile number to receive a 4-digit Reset OTP.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 13.5,

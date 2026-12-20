@@ -417,6 +417,35 @@ class RustJevApiService {
     return null;
   }
 
+  Future<({bool ok, String message})> deleteAccountAndData() async {
+    if (_jwtToken == null) {
+      return (ok: false, message: 'Not signed in.');
+    }
+    try {
+      final res = await http
+          .delete(Uri.parse('$baseUrl/api/profile/account'), headers: _headers)
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200) {
+        clearSession();
+        return (
+          ok: true,
+          message: data['message']?.toString() ??
+              'Account and all personal data permanently deleted.',
+        );
+      }
+      return (
+        ok: false,
+        message: data['error']?.toString() ?? 'Could not delete account.',
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        message: 'Network error while deleting account. Please try again.',
+      );
+    }
+  }
+
   Future<Map<String, dynamic>?> updateDriverProfile({
     String? fullName,
     String? mobileNumber,
@@ -923,5 +952,24 @@ class RustJevApiService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Polls `/api/app-config` for Amazon/Flipkart/Instagram-style Server-Driven UI,
+  /// dynamic safety thresholds, live banners, and OTA version updates.
+  Future<Map<String, dynamic>?> fetchRemoteAppConfig({
+    String clientVersion = '1.0.0',
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/app-config?client_version=${Uri.encodeQueryComponent(clientVersion)}',
+      );
+      final res = await http
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
   }
 }

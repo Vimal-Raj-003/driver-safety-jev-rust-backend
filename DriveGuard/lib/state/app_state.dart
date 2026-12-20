@@ -19,7 +19,28 @@ class DriveSafeState extends ChangeNotifier {
   DriveSafeState() {
     _refreshAutoDayNightFromClock();
     VisionBridge.initialize(_handleVisionBridgeEvent);
+    _startLiveRemoteConfigSync();
   }
+
+  static const String clientAppVersion = '1.0.0';
+
+  // Server-Driven UI & OTA Auto-Update State (Amazon / Flipkart / Instagram style)
+  int _remoteConfigVersion = 0;
+  int _dismissedBannerConfigVersion = -1;
+  String _remoteAppTitle = 'DriveGuard';
+  bool _remoteBannerEnabled = false;
+  String _remoteBannerTitle = '';
+  String _remoteBannerMessage = '';
+  String _remoteBannerType = 'info';
+  int _remoteDaySpeedLimitKmh = 100;
+  int _remoteNightSpeedLimitKmh = 80;
+  bool _otaSoftUpdateAvailable = false;
+  bool _otaForceUpdateRequired = false;
+  String _otaLatestVersion = '1.0.0';
+  String _otaApkDownloadUrl =
+      'https://driveguard.vimsenterprise.com/downloads/driveguard-latest.apk';
+  String _otaReleaseNotes = '';
+  Timer? _remoteConfigPoller;
 
   // Auth & Onboarding State (Zero default user data — populated ONLY after WhatsApp OTP + User Setup)
   bool _isAuthenticated = false;
@@ -149,7 +170,22 @@ class DriveSafeState extends ChangeNotifier {
   bool get isDriving => _isDriving;
   bool get isDrivingPaused => _isDrivingPaused;
   int get currentSpeedKmh => _isDrivingPaused ? 0 : _currentSpeedKmh;
-  int get speedLimitKmh => _speedLimitKmh;
+  int get speedLimitKmh =>
+      _isNightEnvironment ? _remoteNightSpeedLimitKmh : _remoteDaySpeedLimitKmh;
+  String get remoteAppTitle => _remoteAppTitle;
+  bool get shouldShowRemoteBanner =>
+      _remoteBannerEnabled &&
+      (_remoteBannerTitle.trim().isNotEmpty ||
+          _remoteBannerMessage.trim().isNotEmpty) &&
+      _dismissedBannerConfigVersion != _remoteConfigVersion;
+  String get remoteBannerTitle => _remoteBannerTitle;
+  String get remoteBannerMessage => _remoteBannerMessage;
+  String get remoteBannerType => _remoteBannerType;
+  bool get otaSoftUpdateAvailable => _otaSoftUpdateAvailable;
+  bool get otaForceUpdateRequired => _otaForceUpdateRequired;
+  String get otaLatestVersion => _otaLatestVersion;
+  String get otaApkDownloadUrl => _otaApkDownloadUrl;
+  String get otaReleaseNotes => _otaReleaseNotes;
   double get activeDistanceKm => _activeDistanceKm;
   int get activeDurationMinutes => _activeDurationMinutes;
   int get activeSafetyScore => _activeSafetyScore;
@@ -744,9 +780,6 @@ class DriveSafeState extends ChangeNotifier {
         _profile.mobile.trim().isEmpty ||
         _profile.vehicleNumber.trim().isEmpty) {
       return 'setup_details';
-    }
-    if (!_profile.faceRegistered) {
-      return 'setup_face';
     }
     if (_contacts.isEmpty) {
       return 'setup_contacts';
@@ -1384,8 +1417,150 @@ class DriveSafeState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void dismissRemoteBanner() {
+    _dismissedBannerConfigVersion = _remoteConfigVersion;
+    notifyListeners();
+  }
+
+  void _startLiveRemoteConfigSync() {
+    unawaited(syncRemoteAppConfig());
+    _remoteConfigPoller?.cancel();
+    _remoteConfigPoller = Timer.periodic(
+      const Duration(seconds: 45),
+      (_) => unawaited(syncRemoteAppConfig()),
+    );
+  }
+
+  Future<void> syncRemoteAppConfig() async {
+    final data = await api.fetchRemoteAppConfig(
+      clientVersion: clientAppVersion,
+    );
+    if (data == null) return;
+
+    final nextVer = (data['config_version'] as num?)?.toInt() ?? 0;
+    final isNewConfig = nextVer != _remoteConfigVersion;
+    _remoteConfigVersion = nextVer;
+
+    final theme = data['theme'] as Map<String, dynamic>?;
+    if (theme != null) {
+      final title = (theme['app_title'] as String?)?.trim() ?? '';
+      if (title.isNotEmpty) _remoteAppTitle = title;
+    }
+
+    final banner = data['banner'] as Map<String, dynamic>?;
+    if (banner != null) {
+      _remoteBannerEnabled = (banner['enabled'] as bool?) ?? false;
+      _remoteBannerTitle = (banner['title'] as String?) ?? '';
+      _remoteBannerMessage = (banner['message'] as String?) ?? '';
+      _remoteBannerType = (banner['type'] as String?) ?? 'info';
+    }
+
+    final texts = data['texts'] as Map<String, dynamic>?;
+    if (texts != null) {
+      final drowsy = (texts['drowsiness_alert_subtitle'] as String?)?.trim();
+      final distract = (texts['distraction_alert_subtitle'] as String?)?.trim();
+      if (drowsy != null && drowsy.isNotEmpty) {
+        _activeAlertSubtitle = drowsy;
+      }
+      if (distract != null && distract.isNotEmpty) {
+        _activeDistractionSubtitle = distract;
+      }
+    }
+
+    final tuning = data['safety_tuning'] as Map<String, dynamic>?;
+    if (tuning != null && isNewConfig) {
+      final sosSec = (tuning['sos_countdown_sec'] as num?)?.toInt();
+      final dayLimit = (tuning['speed_limit_day_kmh'] as num?)?.toInt();
+      final nightLimit = (tuning['speed_limit_night_kmh'] as num?)?.toInt();
+      if (sosSec != null && sosSec >= 5) _sosCountdownDuration = sosSec;
+      if (dayLimit != null && dayLimit >= 40) {
+        _remoteDaySpeedLimitKmh = dayLimit;
+      }
+      if (nightLimit != null && nightLimit >= 30) {
+        _remoteNightSpeedLimitKmh = nightLimit;
+      }
+    }
+
+    final flags = data['feature_flags'] as Map<String, dynamic>?;
+    if (flags != null && isNewConfig) {
+      if (flags['voice_guidance_enabled'] is bool) {
+        _voiceGuidanceEnabled = flags['voice_guidance_enabled'] as bool;
+      }
+      if (flags['audio_warnings_enabled'] is bool) {
+        _audioWarningsEnabled = flags['audio_warnings_enabled'] as bool;
+      }
+      if (flags['auto_accident_detection'] is bool) {
+        _autoAccidentDetection = flags['auto_accident_detection'] as bool;
+      }
+    }
+
+    final ota = data['ota_update'] as Map<String, dynamic>?;
+    if (ota != null) {
+      _otaSoftUpdateAvailable = (ota['soft_update_available'] as bool?) ?? false;
+      _otaForceUpdateRequired = (ota['force_update_required'] as bool?) ?? false;
+      _otaLatestVersion =
+          (ota['latest_app_version'] as String?) ?? clientAppVersion;
+      _otaApkDownloadUrl =
+          (ota['apk_download_url'] as String?) ?? _otaApkDownloadUrl;
+      _otaReleaseNotes = (ota['release_notes'] as String?) ?? '';
+    }
+
+    notifyListeners();
+  }
+
+  // Active Navigation Mini-Map (PiP) State
+  bool _isMiniMapActive = false;
+  bool _isMapFullScreenOpen = false;
+  String _activeNavDestination = 'OMR Tech Corridor';
+  String _activeNavTurn = 'Turn Right';
+  String _activeNavDistance = 'in 500 m';
+  String _activeNavEta = '12 min';
+
+  bool get isMiniMapVisible => _isMiniMapActive && !_isMapFullScreenOpen;
+  String get activeNavDestination => _activeNavDestination;
+  String get activeNavTurn => _activeNavTurn;
+  String get activeNavDistance => _activeNavDistance;
+  String get activeNavEta => _activeNavEta;
+
+  void startNavigationSession({
+    required String destination,
+    required String turn,
+    required String distance,
+    required String eta,
+  }) {
+    _isMiniMapActive = true;
+    _isMapFullScreenOpen = true;
+    _activeNavDestination = destination;
+    _activeNavTurn = turn;
+    _activeNavDistance = distance;
+    _activeNavEta = eta;
+    notifyListeners();
+  }
+
+  void minimizeNavigationMap() {
+    if (_isMiniMapActive) {
+      _isMapFullScreenOpen = false;
+      notifyListeners();
+    }
+  }
+
+  void stopNavigationSession() {
+    _isMiniMapActive = false;
+    _isMapFullScreenOpen = false;
+    notifyListeners();
+  }
+
+  Future<({bool ok, String message})> deleteAccountAndData() async {
+    final res = await api.deleteAccountAndData();
+    if (res.ok) {
+      logout();
+    }
+    return res;
+  }
+
   @override
   void dispose() {
+    _remoteConfigPoller?.cancel();
     _drivingTicker?.cancel();
     VisionBridge.stopDrivingMonitor();
     super.dispose();

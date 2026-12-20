@@ -1,8 +1,13 @@
 {
-  auto_https disable_redirects
+	auto_https disable_redirects
+	on_demand_tls {
+		ask http://rust-backend:8090/health
+	}
 }
 
-https://:8443 {
-  tls internal
-  reverse_proxy rust-backend:8090
+https://192.168.1.14:8443, https://localhost:8443, https://127.0.0.1:8443, https://:8443 {
+	tls internal {
+		on_demand
+	}
+	reverse_proxy rust-backend:8090
 }

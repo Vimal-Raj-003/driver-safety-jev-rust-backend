@@ -15,6 +15,17 @@ services:
       timeout: 5s
       retries: 10
 
+  whatsapp-gateway:
+    build:
+      context: ./whatsapp-gateway
+    container_name: driveguard_vps_whatsapp
+    restart: unless-stopped
+    environment:
+      PORT: 3100
+      AUTH_DIR: /app/auth_info
+    volumes:
+      - driveguard_whatsapp_auth:/app/auth_info
+
   rust-backend:
     build:
       context: ./backend
@@ -23,12 +34,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      whatsapp-gateway:
+        condition: service_started
     environment:
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: 8090
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://driveguard.vimsenterprise.com}
       DATABASE_URL: postgres://postgres:driveguard_pg_prod_password_2026@postgres:5432/driver_safety_db
       JWT_SECRET: ${JWT_SECRET:-driveguard_hostinger_prod_jwt_secret_2026}
+      WHATSAPP_GATEWAY_URL: ${WHATSAPP_GATEWAY_URL:-http://whatsapp-gateway:3100}
+      WHATSAPP_CLOUD_ACCESS_TOKEN: ${WHATSAPP_CLOUD_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
@@ -39,3 +55,4 @@ services:
 
 volumes:
   driveguard_pg_prod_data:
+  driveguard_whatsapp_auth:

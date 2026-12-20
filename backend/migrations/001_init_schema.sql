@@ -159,3 +159,27 @@ CREATE TABLE IF NOT EXISTS alert_notifications (
     delivery_status VARCHAR(30) NOT NULL DEFAULT 'queued',
     sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Expand phone columns & user profile fields for WhatsApp OTP + Zero-Default User Profiles
+ALTER TABLE users ALTER COLUMN mobile_number TYPE VARCHAR(32);
+ALTER TABLE emergency_contacts ALTER COLUMN phone_number TYPE VARCHAR(32);
+ALTER TABLE alert_notifications ALTER COLUMN contact_phone TYPE VARCHAR(32);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(160) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS vehicle_type VARCHAR(80) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS vehicle_model VARCHAR(120) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_index INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS face_registered BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_completed BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS whatsapp_otp_codes (
+    id UUID PRIMARY KEY,
+    phone_number VARCHAR(32) NOT NULL,
+    otp_code VARCHAR(10) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    verified BOOLEAN NOT NULL DEFAULT FALSE,
+    delivery_channel VARCHAR(40) NOT NULL DEFAULT 'whatsapp',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_whatsapp_otp_phone ON whatsapp_otp_codes(phone_number, created_at DESC);

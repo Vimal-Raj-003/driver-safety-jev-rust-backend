@@ -18,6 +18,18 @@ pub struct User {
     pub vehicle_number: String,
     pub blood_group: String,
     pub preferred_emergency_number: String,
+    #[sqlx(default)]
+    pub email: String,
+    #[sqlx(default)]
+    pub vehicle_type: String,
+    #[sqlx(default)]
+    pub vehicle_model: String,
+    #[sqlx(default)]
+    pub avatar_index: i32,
+    #[sqlx(default)]
+    pub face_registered: bool,
+    #[sqlx(default)]
+    pub profile_completed: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -63,8 +75,34 @@ pub struct LoginRequest {
 pub struct UpdateProfileRequest {
     pub full_name: Option<String>,
     pub mobile_number: Option<String>,
+    pub email: Option<String>,
+    pub vehicle_type: Option<String>,
+    pub vehicle_model: Option<String>,
     pub vehicle_number: Option<String>,
     pub blood_group: Option<String>,
+    pub avatar_index: Option<i32>,
+    pub face_registered: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WhatsAppSendOtpRequest {
+    pub mobile_number: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WhatsAppVerifyOtpRequest {
+    pub mobile_number: String,
+    pub otp_code: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WhatsAppVerifyOtpResponse {
+    pub token: String,
+    pub user: User,
+    pub emergency_contacts: Vec<EmergencyContact>,
+    pub offline_ready_profile: OfflineProfileBundle,
+    pub is_new_user: bool,
+    pub needs_profile_setup: bool,
 }
 
 #[derive(Debug, Serialize)]

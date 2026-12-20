@@ -1,4 +1,4 @@
-use crate::handlers::{dashboard, jev, mobile_preview, sos, trip, user, voice};
+use crate::handlers::{dashboard, jev, mobile_preview, sos, trip, user, voice, whatsapp_auth};
 use crate::safety::evaluate_safety;
 use crate::AppState;
 use axum::{
@@ -85,7 +85,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/assets/images/highway_car_rear.jpg", get(asset_highway_rear))
         .route("/health", get(health_check))
         .route("/api/safety/evaluate", get(evaluate_safety_preview))
-        // Auth & Driver Emergency Profile
+        // Auth & Driver Emergency Profile (WhatsApp OTP + Zero-Default Profiles)
+        .route("/api/auth/whatsapp/status", get(whatsapp_auth::whatsapp_sender_status))
+        .route("/api/auth/whatsapp/send-otp", post(whatsapp_auth::send_whatsapp_otp))
+        .route("/api/auth/whatsapp/verify-otp", post(whatsapp_auth::verify_whatsapp_otp))
         .route("/api/auth/register", post(user::register))
         .route("/api/auth/login", post(user::login))
         .route("/api/profile", get(user::get_profile).put(user::update_profile))

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn build_offline_bundle(user: &User, contacts: &[EmergencyContact]) -> OfflineProfileBundle {
+pub fn build_offline_bundle(user: &User, contacts: &[EmergencyContact]) -> OfflineProfileBundle {
     let primary = contacts
         .iter()
         .find(|c| c.is_primary)
@@ -319,6 +319,18 @@ pub async fn update_profile(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or(existing.mobile_number);
+    let email = req
+        .email
+        .map(|s| s.trim().to_string())
+        .unwrap_or(existing.email);
+    let vehicle_type = req
+        .vehicle_type
+        .map(|s| s.trim().to_string())
+        .unwrap_or(existing.vehicle_type);
+    let vehicle_model = req
+        .vehicle_model
+        .map(|s| s.trim().to_string())
+        .unwrap_or(existing.vehicle_model);
     let vehicle = req
         .vehicle_number
         .map(|s| s.trim().to_string())
@@ -327,12 +339,24 @@ pub async fn update_profile(
         .blood_group
         .map(|s| s.trim().to_string())
         .unwrap_or(existing.blood_group);
+    let avatar_index = req.avatar_index.unwrap_or(existing.avatar_index);
+    let face_registered = req.face_registered.unwrap_or(existing.face_registered);
+    let profile_completed = !full_name.trim().is_empty() && !vehicle.trim().is_empty();
 
     let updated: User = sqlx::query_as::<_, User>(
         r#"
         UPDATE users
-        SET full_name = $1, mobile_number = $2, vehicle_number = $3, blood_group = $4
-        WHERE id = $5
+        SET full_name = $1,
+            mobile_number = $2,
+            vehicle_number = $3,
+            blood_group = $4,
+            email = $5,
+            vehicle_type = $6,
+            vehicle_model = $7,
+            avatar_index = $8,
+            face_registered = $9,
+            profile_completed = $10
+        WHERE id = $11
         RETURNING *
         "#,
     )
@@ -340,6 +364,12 @@ pub async fn update_profile(
     .bind(mobile)
     .bind(vehicle)
     .bind(blood)
+    .bind(email)
+    .bind(vehicle_type)
+    .bind(vehicle_model)
+    .bind(avatar_index)
+    .bind(face_registered)
+    .bind(profile_completed)
     .bind(user_id)
     .fetch_one(&state.pool)
     .await

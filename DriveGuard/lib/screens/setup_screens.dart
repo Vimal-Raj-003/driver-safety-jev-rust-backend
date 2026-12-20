@@ -220,9 +220,9 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                       backgroundColor:
                                           _avatarColors[_avatarIndex % _avatarColors.length],
                                       child: Text(
-                                        _nameCtrl.text.isNotEmpty
+                                        _nameCtrl.text.trim().isNotEmpty
                                             ? _nameCtrl.text.trim()[0].toUpperCase()
-                                            : 'R',
+                                            : '?',
                                         style: const TextStyle(
                                           fontSize: 30,
                                           fontWeight: FontWeight.w800,
@@ -717,9 +717,9 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
   void _showAddContactSheet() {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
-    final relationCtrl = TextEditingController(text: 'Family');
+    final relationCtrl = TextEditingController();
     final phoneCtrl = TextEditingController(text: '+91 ');
-    bool isPrimary = false;
+    bool isPrimary = widget.appState.contacts.isEmpty;
 
     showModalBottomSheet<void>(
       context: context,

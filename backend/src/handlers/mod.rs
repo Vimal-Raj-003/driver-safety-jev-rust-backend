@@ -5,3 +5,4 @@ pub mod sos;
 pub mod trip;
 pub mod user;
 pub mod voice;
+pub mod whatsapp_auth;

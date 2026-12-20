@@ -42,6 +42,75 @@ class RustJevApiService {
     activeIncidentId = null;
   }
 
+  Future<Map<String, dynamic>> sendWhatsAppOtp({
+    required String mobileNumber,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/whatsapp/send-otp'),
+            headers: _headers,
+            body: jsonEncode({
+              'mobile_number': mobileNumber.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && (data['sent'] as bool? ?? false)) {
+        return {
+          'sent': true,
+          'mobile_number': data['mobile_number'] ?? mobileNumber.trim(),
+          'message': data['message'] ?? 'OTP sent on WhatsApp',
+        };
+      }
+      return {
+        'sent': false,
+        'sender_linked': data['sender_linked'] ?? false,
+        'error': data['error'] ?? 'Unable to send WhatsApp OTP right now.',
+      };
+    } catch (_) {
+      return {
+        'sent': false,
+        'error': 'Cannot reach server. Check your internet connection.',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyWhatsAppOtp({
+    required String mobileNumber,
+    required String otpCode,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/whatsapp/verify-otp'),
+            headers: _headers,
+            body: jsonEncode({
+              'mobile_number': mobileNumber.trim(),
+              'otp_code': otpCode.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['token'] != null) {
+        _jwtToken = data['token'] as String?;
+        return {
+          'ok': true,
+          ...data,
+        };
+      }
+      return {
+        'ok': false,
+        'error': data['error'] ?? 'Invalid or expired WhatsApp OTP.',
+      };
+    } catch (_) {
+      return {
+        'ok': false,
+        'error': 'Unable to verify OTP. Please check your connection.',
+      };
+    }
+  }
+
   Future<Map<String, dynamic>?> registerDriverAndPrimaryContact({
     required String fullName,
     required String mobileNumber,
@@ -90,11 +159,6 @@ class RustJevApiService {
 
   Future<Map<String, dynamic>?> loginDriver({
     required String mobileNumber,
-    String fallbackFullName = 'Driver',
-    String fallbackVehicleNumber = 'TN 09 DK 4582',
-    String fallbackPrimaryName = 'Priya Ranjith',
-    String fallbackPrimaryRelation = 'Spouse',
-    String fallbackPrimaryPhone = '+919840122334',
   }) async {
     final cleanMobile = mobileNumber.replaceAll(RegExp(r'\s+'), '');
     try {
@@ -112,15 +176,6 @@ class RustJevApiService {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         _jwtToken = data['token'] as String?;
         return data;
-      } else if (res.statusCode == 401 || res.statusCode == 404) {
-        return registerDriverAndPrimaryContact(
-          fullName: fallbackFullName,
-          mobileNumber: cleanMobile,
-          vehicleNumber: fallbackVehicleNumber,
-          primaryContactName: fallbackPrimaryName,
-          primaryContactRelation: fallbackPrimaryRelation,
-          primaryContactPhone: fallbackPrimaryPhone,
-        );
       }
     } catch (_) {}
     return null;
@@ -142,8 +197,13 @@ class RustJevApiService {
   Future<Map<String, dynamic>?> updateDriverProfile({
     String? fullName,
     String? mobileNumber,
+    String? email,
+    String? vehicleType,
+    String? vehicleModel,
     String? vehicleNumber,
     String? bloodGroup,
+    int? avatarIndex,
+    bool? faceRegistered,
   }) async {
     if (_jwtToken == null) return null;
     try {
@@ -155,8 +215,13 @@ class RustJevApiService {
               if (fullName != null) 'full_name': fullName,
               if (mobileNumber != null)
                 'mobile_number': mobileNumber.replaceAll(RegExp(r'\s+'), ''),
+              if (email != null) 'email': email,
+              if (vehicleType != null) 'vehicle_type': vehicleType,
+              if (vehicleModel != null) 'vehicle_model': vehicleModel,
               if (vehicleNumber != null) 'vehicle_number': vehicleNumber,
               if (bloodGroup != null) 'blood_group': bloodGroup,
+              if (avatarIndex != null) 'avatar_index': avatarIndex,
+              if (faceRegistered != null) 'face_registered': faceRegistered,
             }),
           )
           .timeout(const Duration(seconds: 5));

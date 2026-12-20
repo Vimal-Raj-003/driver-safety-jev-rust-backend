@@ -67,7 +67,7 @@ class ProfileTabScreen extends StatelessWidget {
                   radius: 32,
                   backgroundColor: AppColors.primaryBlue,
                   child: Text(
-                    p.firstName[0].toUpperCase(),
+                    p.avatarInitial,
                     style: const TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,

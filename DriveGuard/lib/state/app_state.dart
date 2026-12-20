@@ -20,9 +20,9 @@ class DriveSafeState extends ChangeNotifier {
     VisionBridge.initialize(_handleVisionBridgeEvent);
   }
 
-  // Auth & Onboarding State
+  // Auth & Onboarding State (Zero default user data — populated ONLY after WhatsApp OTP + User Setup)
   bool _isAuthenticated = false;
-  bool _hasCompletedOnboarding = true;
+  bool _hasCompletedOnboarding = false;
 
   // Permissions & Settings State
   bool _cameraPermissionGranted = true;
@@ -55,163 +55,42 @@ class DriveSafeState extends ChangeNotifier {
   bool _isOutgoingCallActive = false;
   DateTime _lastBackendEvalAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  // Driver Profile
-  DriverProfile _profile = const DriverProfile(
-    fullName: 'Ranjith Kumar',
-    mobile: '+91 98765 43210',
-    email: 'ranjith.kumar@driveguard.ai',
-    vehicleType: 'Electric Sedan',
-    vehicleNumber: 'TN 09 DK 4582',
-    vehicleModel: 'Hyundai Ioniq 5',
+  // Driver Profile — strictly empty until user logs in & saves their own details!
+  static const DriverProfile _emptyProfile = DriverProfile(
+    fullName: '',
+    mobile: '',
+    email: '',
+    vehicleType: '',
+    vehicleNumber: '',
+    vehicleModel: '',
     avatarIndex: 0,
-    faceRegistered: true,
-    faceRegisteredAt: 'Verified Today, 09:15 AM',
+    faceRegistered: false,
+    faceRegisteredAt: 'Not verified yet',
   );
 
-  // Emergency Contacts
-  final List<EmergencyContact> _contacts = [
-    const EmergencyContact(
-      id: 'c1',
-      name: 'Priya Ranjith',
-      relation: 'Spouse',
-      phone: '+91 98401 22334',
-      isPrimary: true,
-    ),
-    const EmergencyContact(
-      id: 'c2',
-      name: 'Karthik Rajan',
-      relation: 'Brother',
-      phone: '+91 97910 55667',
-    ),
-    const EmergencyContact(
-      id: 'c3',
-      name: 'Highway Emergency Response',
-      relation: '24x7 Roadside & Medical',
-      phone: '108',
-    ),
-  ];
+  DriverProfile _profile = _emptyProfile;
+
+  // Emergency Contacts — strictly empty until user adds & saves their own contacts!
+  final List<EmergencyContact> _contacts = [];
 
   // Active Driving & Monitoring State
   bool _isDriving = false;
   bool _isDrivingPaused = false;
-  int _currentSpeedKmh = 72;
+  int _currentSpeedKmh = 0;
   final int _speedLimitKmh = 80;
-  double _activeDistanceKm = 12.4;
-  int _activeDurationMinutes = 18;
-  int _activeSafetyScore = 94;
+  double _activeDistanceKm = 0.0;
+  int _activeDurationMinutes = 0;
+  int _activeSafetyScore = 100;
   MonitoringStatus _monitoringStatus = MonitoringStatus.normal;
   final List<TripAlertEvent> _activeSessionEvents = [];
   Timer? _drivingTicker;
   final Random _rng = Random();
 
-  // Trip History State
+  // Trip History State — strictly empty until user records real trips!
   HistoryViewState _historyViewState = HistoryViewState.loaded;
   String _tripFilter = 'All';
 
-  final List<TripRecord> _trips = [
-    const TripRecord(
-      id: 't1',
-      title: 'Morning Office Commute',
-      fromLocation: 'Anna Nagar West',
-      toLocation: 'OMR IT Corridor, Siruseri',
-      dateLabel: 'Today • 08:45 AM',
-      distanceKm: 24.6,
-      durationMinutes: 32,
-      safetyScore: 94,
-      avgSpeedKmh: 58,
-      drowsinessCount: 0,
-      distractionCount: 1,
-      events: [
-        TripAlertEvent(
-          timeLabel: '08:45 AM',
-          title: 'Trip Started & Driver Face Locked',
-          description: 'Eye alertness and head-pose protection activated.',
-          type: MonitoringStatus.normal,
-        ),
-        TripAlertEvent(
-          timeLabel: '09:02 AM',
-          title: 'Brief Head-Turn Glance (1.8s)',
-          description:
-              'Driver looked sideways near Madhya Kailash junction; resolved immediately.',
-          type: MonitoringStatus.distracted,
-        ),
-        TripAlertEvent(
-          timeLabel: '09:17 AM',
-          title: 'Arrived Safely • Score 94/100',
-          description: 'Smooth braking and consistent lane attention maintained.',
-          type: MonitoringStatus.normal,
-        ),
-      ],
-    ),
-    const TripRecord(
-      id: 't2',
-      title: 'Evening Highway Return',
-      fromLocation: 'ECS Tech Park',
-      toLocation: 'Anna Nagar West',
-      dateLabel: 'Yesterday • 07:30 PM',
-      distanceKm: 26.2,
-      durationMinutes: 41,
-      safetyScore: 86,
-      avgSpeedKmh: 52,
-      drowsinessCount: 1,
-      distractionCount: 1,
-      events: [
-        TripAlertEvent(
-          timeLabel: '07:30 PM',
-          title: 'Night Safety Mode Auto-Detected',
-          description: 'Enhanced low-light & eyeglass glare protection enabled.',
-          type: MonitoringStatus.normal,
-        ),
-        TripAlertEvent(
-          timeLabel: '07:54 PM',
-          title: 'Early Fatigue Warning',
-          description:
-              'Prolonged eyelid closure detected (1.2s). Voice alarm triggered; driver woke up.',
-          type: MonitoringStatus.drowsy,
-        ),
-        TripAlertEvent(
-          timeLabel: '08:04 PM',
-          title: 'Road Attention Reminder',
-          description: 'Dashboard distraction reminder acknowledged.',
-          type: MonitoringStatus.distracted,
-        ),
-        TripAlertEvent(
-          timeLabel: '08:11 PM',
-          title: 'Trip Completed Safely',
-          description: 'No emergency escalations required.',
-          type: MonitoringStatus.normal,
-        ),
-      ],
-    ),
-    const TripRecord(
-      id: 't3',
-      title: 'Weekend ECR Coastal Drive',
-      fromLocation: 'Thiruvanmiyur',
-      toLocation: 'Mahabalipuram',
-      dateLabel: '16 Dec • 06:20 AM',
-      distanceKm: 42.8,
-      durationMinutes: 48,
-      safetyScore: 98,
-      avgSpeedKmh: 64,
-      drowsinessCount: 0,
-      distractionCount: 0,
-      events: [
-        TripAlertEvent(
-          timeLabel: '06:20 AM',
-          title: 'Trip Started',
-          description:
-              'Optimal driver alertness and steady speed within 80 km/h limit.',
-          type: MonitoringStatus.normal,
-        ),
-        TripAlertEvent(
-          timeLabel: '07:08 AM',
-          title: 'Zero Alerts • 98/100 Safety Score',
-          description: 'Exemplary focus throughout the 42.8 km journey.',
-          type: MonitoringStatus.normal,
-        ),
-      ],
-    ),
-  ];
+  final List<TripRecord> _trips = [];
 
   // Getters
   bool get isAuthenticated => _isAuthenticated;
@@ -283,11 +162,11 @@ class DriveSafeState extends ChangeNotifier {
   List<TripRecord> get allTrips => List.unmodifiable(_trips);
 
   double get todayDistanceKm =>
-      _trips.isNotEmpty ? _trips.first.distanceKm : 24.6;
+      _trips.isNotEmpty ? _trips.first.distanceKm : 0.0;
   int get todayDurationMin =>
-      _trips.isNotEmpty ? _trips.first.durationMinutes : 32;
+      _trips.isNotEmpty ? _trips.first.durationMinutes : 0;
   int get overallSafetyScore {
-    if (_trips.isEmpty) return 94;
+    if (_trips.isEmpty) return 100;
     final total = _trips.fold<int>(0, (sum, item) => sum + item.safetyScore);
     return (total / _trips.length).round();
   }
@@ -557,57 +436,172 @@ class DriveSafeState extends ChangeNotifier {
     }
   }
 
+  Future<({bool sent, String message})> requestWhatsAppOtp({
+    required String mobileNumber,
+  }) async {
+    final res = await api.sendWhatsAppOtp(mobileNumber: mobileNumber);
+    if (res['sent'] == true) {
+      return (
+        sent: true,
+        message: res['message']?.toString() ??
+            '6-digit OTP sent to your WhatsApp number',
+      );
+    }
+    return (
+      sent: false,
+      message: res['error']?.toString() ??
+          'Unable to send WhatsApp OTP right now.',
+    );
+  }
+
+  Future<({bool ok, bool needsProfileSetup, String message})>
+      verifyWhatsAppOtpAndSignIn({
+    required String mobileNumber,
+    required String otpCode,
+  }) async {
+    final res = await api.verifyWhatsAppOtp(
+      mobileNumber: mobileNumber,
+      otpCode: otpCode,
+    );
+    if (res['ok'] != true) {
+      return (
+        ok: false,
+        needsProfileSetup: true,
+        message: res['error']?.toString() ?? 'Invalid WhatsApp OTP.',
+      );
+    }
+
+    final user = res['user'] as Map<String, dynamic>? ?? const {};
+    final rawContacts =
+        res['emergency_contacts'] as List<dynamic>? ?? const [];
+
+    final savedFace = user['face_registered'] as bool? ?? false;
+    _profile = DriverProfile(
+      fullName: (user['full_name'] as String? ?? '').trim(),
+      mobile: (user['mobile_number'] as String? ?? mobileNumber).trim(),
+      email: (user['email'] as String? ?? '').trim(),
+      vehicleType: (user['vehicle_type'] as String? ?? '').trim(),
+      vehicleNumber: (user['vehicle_number'] as String? ?? '').trim(),
+      vehicleModel: (user['vehicle_model'] as String? ?? '').trim(),
+      avatarIndex: (user['avatar_index'] as num?)?.toInt() ?? 0,
+      faceRegistered: savedFace,
+      faceRegisteredAt: savedFace ? 'Verified & Saved' : 'Not verified yet',
+    );
+
+    _contacts
+      ..clear()
+      ..addAll(
+        rawContacts.map((item) {
+          final m = item as Map<String, dynamic>;
+          return EmergencyContact(
+            id: m['id']?.toString() ??
+                'c_${DateTime.now().millisecondsSinceEpoch}',
+            name: (m['contact_name'] as String? ?? '').trim(),
+            relation: (m['relation'] as String? ?? 'Family').trim(),
+            phone: (m['phone_number'] as String? ?? '').trim(),
+            isPrimary: m['is_primary'] as bool? ?? false,
+          );
+        }),
+      );
+
+    await _hydrateTripsFromBackend();
+
+    final needsSetup = (res['needs_profile_setup'] as bool?) ??
+        (_profile.fullName.trim().isEmpty ||
+            _profile.vehicleNumber.trim().isEmpty ||
+            _contacts.isEmpty);
+
+    _isAuthenticated = true;
+    _hasCompletedOnboarding = !needsSetup;
+    notifyListeners();
+
+    return (
+      ok: true,
+      needsProfileSetup: needsSetup,
+      message: needsSetup
+          ? 'WhatsApp verified! Please enter and save your driver details.'
+          : 'Welcome back, ${_profile.firstName}!',
+    );
+  }
+
+  Future<void> _hydrateTripsFromBackend() async {
+    final rows = await api.fetchTripsFromBackend();
+    _trips.clear();
+    for (final r in rows) {
+      final startedStr = r['started_at']?.toString() ?? '';
+      final endedStr = r['ended_at']?.toString();
+      final started = DateTime.tryParse(startedStr)?.toLocal();
+      final ended = endedStr != null ? DateTime.tryParse(endedStr)?.toLocal() : null;
+      final durMin = (started != null && ended != null)
+          ? ended.difference(started).inMinutes.clamp(1, 999)
+          : 1;
+      final fatigue = (r['fatigue_score'] as num?)?.toInt() ?? 0;
+      final safetyScore = (100 - fatigue).clamp(50, 100);
+      final drowsyCount = (r['drowsiness_warning_count'] as num?)?.toInt() ?? 0;
+      final maxSpd = (r['max_speed_kmh'] as num?)?.round() ?? 0;
+      final mode = (r['safety_mode'] as String? ?? '').contains('night')
+          ? 'Night Drive'
+          : 'Monitored Drive';
+      final dateLabel = started != null
+          ? '${started.day}/${started.month}/${started.year}'
+          : 'Recorded Trip';
+      _trips.add(
+        TripRecord(
+          id: r['id']?.toString() ?? 't_${DateTime.now().millisecondsSinceEpoch}',
+          title: mode,
+          fromLocation: 'Verified Start Point',
+          toLocation: ended != null ? 'Completed Trip' : 'Active Session',
+          dateLabel: dateLabel,
+          distanceKm: double.parse((durMin * 0.65).toStringAsFixed(1)),
+          durationMinutes: durMin,
+          safetyScore: safetyScore,
+          avgSpeedKmh: maxSpd > 0 ? maxSpd : 55,
+          drowsinessCount: drowsyCount,
+          distractionCount: 0,
+          events: [
+            TripAlertEvent(
+              timeLabel: 'Session',
+              title: '$mode • Score $safetyScore/100',
+              description: drowsyCount == 0
+                  ? 'Zero drowsiness warnings during this trip.'
+                  : '$drowsyCount drowsiness alert(s) recorded.',
+              type: drowsyCount > 0
+                  ? MonitoringStatus.drowsy
+                  : MonitoringStatus.normal,
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
   Future<void> _syncBackendSession({required bool isNewRegistration}) async {
-    final primary = primaryEmergencyContact;
+    if (api.isAuthenticatedOnBackend) {
+      await api.updateDriverProfile(
+        fullName: _profile.fullName,
+        mobileNumber: _profile.mobile,
+        email: _profile.email,
+        vehicleType: _profile.vehicleType,
+        vehicleModel: _profile.vehicleModel,
+        vehicleNumber: _profile.vehicleNumber,
+        avatarIndex: _profile.avatarIndex,
+        faceRegistered: _profile.faceRegistered,
+      );
+      return;
+    }
+    if (_profile.mobile.trim().isEmpty || _profile.fullName.trim().isEmpty) {
+      return;
+    }
+    final primary = _contacts.isNotEmpty ? primaryEmergencyContact : null;
     if (isNewRegistration) {
       await api.registerDriverAndPrimaryContact(
         fullName: _profile.fullName,
         mobileNumber: _profile.mobile,
         vehicleNumber: _profile.vehicleNumber,
-        primaryContactName: primary.name,
-        primaryContactRelation: primary.relation,
-        primaryContactPhone: primary.phone,
+        primaryContactName: primary?.name ?? '',
+        primaryContactRelation: primary?.relation ?? 'Family',
+        primaryContactPhone: primary?.phone ?? '',
       );
-    } else {
-      await api.loginDriver(
-        mobileNumber: _profile.mobile,
-        fallbackFullName: _profile.fullName,
-        fallbackVehicleNumber: _profile.vehicleNumber,
-        fallbackPrimaryName: primary.name,
-        fallbackPrimaryRelation: primary.relation,
-        fallbackPrimaryPhone: primary.phone,
-      );
-    }
-
-    final profData = await api.fetchProfileAndContacts();
-    if (profData != null) {
-      final user = profData['user'] as Map<String, dynamic>?;
-      if (user != null) {
-        _profile = _profile.copyWith(
-          fullName: user['full_name'] as String? ?? _profile.fullName,
-          mobile: user['mobile_number'] as String? ?? _profile.mobile,
-          vehicleNumber:
-              user['vehicle_number'] as String? ?? _profile.vehicleNumber,
-        );
-      }
-      final rawContacts = profData['emergency_contacts'] as List<dynamic>?;
-      if (rawContacts != null && rawContacts.isNotEmpty) {
-        _contacts
-          ..clear()
-          ..addAll(
-            rawContacts.map((item) {
-              final m = item as Map<String, dynamic>;
-              return EmergencyContact(
-                id: m['id']?.toString() ?? 'c_${DateTime.now().millisecondsSinceEpoch}',
-                name: m['contact_name'] as String? ?? 'Family Contact',
-                relation: m['relation'] as String? ?? 'Family',
-                phone: m['phone_number'] as String? ?? '112',
-                isPrimary: m['is_primary'] as bool? ?? false,
-              );
-            }),
-          );
-      }
-      notifyListeners();
     }
   }
 
@@ -615,7 +609,7 @@ class DriveSafeState extends ChangeNotifier {
   void signIn({
     String email = '',
     String mobile = '',
-    bool needsOnboardingSetup = false,
+    bool needsOnboardingSetup = true,
   }) {
     _isAuthenticated = true;
     _hasCompletedOnboarding = !needsOnboardingSetup;
@@ -626,7 +620,6 @@ class DriveSafeState extends ChangeNotifier {
       _profile = _profile.copyWith(mobile: mobile.trim());
     }
     notifyListeners();
-    unawaited(_syncBackendSession(isNewRegistration: false));
   }
 
   void signUp({
@@ -643,13 +636,12 @@ class DriveSafeState extends ChangeNotifier {
       faceRegistered: false,
     );
     notifyListeners();
-    unawaited(_syncBackendSession(isNewRegistration: true));
   }
 
   void completeOnboardingSetup() {
     _hasCompletedOnboarding = true;
     notifyListeners();
-    unawaited(_syncBackendSession(isNewRegistration: true));
+    unawaited(_syncBackendSession(isNewRegistration: false));
   }
 
   void logout() {
@@ -657,7 +649,11 @@ class DriveSafeState extends ChangeNotifier {
     VisionBridge.stopCameraCompletely();
     api.clearSession();
     _isAuthenticated = false;
+    _hasCompletedOnboarding = false;
     _locationConfirmedForDrive = false;
+    _profile = _emptyProfile;
+    _contacts.clear();
+    _trips.clear();
     _monitoringStatus = MonitoringStatus.normal;
     notifyListeners();
   }
@@ -686,7 +682,12 @@ class DriveSafeState extends ChangeNotifier {
       api.updateDriverProfile(
         fullName: _profile.fullName,
         mobileNumber: _profile.mobile,
+        email: _profile.email,
+        vehicleType: _profile.vehicleType,
+        vehicleModel: _profile.vehicleModel,
         vehicleNumber: _profile.vehicleNumber,
+        avatarIndex: _profile.avatarIndex,
+        faceRegistered: _profile.faceRegistered,
       ),
     );
   }
@@ -698,6 +699,11 @@ class DriveSafeState extends ChangeNotifier {
       faceRegisteredAt: 'Verified Just Now',
     );
     notifyListeners();
+    unawaited(
+      api.updateDriverProfile(
+        faceRegistered: true,
+      ),
+    );
   }
 
   Future<bool> requestRealCameraAccess() async {
@@ -827,11 +833,11 @@ class DriveSafeState extends ChangeNotifier {
     _isDriving = true;
     _isDrivingPaused = false;
     if (!_hasLiveGpsSpeed) {
-      _currentSpeedKmh = 72;
+      _currentSpeedKmh = 0;
     }
-    _activeDistanceKm = 12.4;
-    _activeDurationMinutes = 18;
-    _activeSafetyScore = 94;
+    _activeDistanceKm = 0.0;
+    _activeDurationMinutes = 0;
+    _activeSafetyScore = 100;
     _monitoringStatus = MonitoringStatus.normal;
     _isHeartAttack2MinAlert = false;
     _activeSessionEvents
@@ -869,12 +875,11 @@ class DriveSafeState extends ChangeNotifier {
       if (!_isDriving || _isDrivingPaused) return;
       tickCount++;
       if (_monitoringStatus == MonitoringStatus.normal) {
-        if (!_hasLiveGpsSpeed) {
-          final delta = _rng.nextInt(5) - 2;
-          _currentSpeedKmh = (_currentSpeedKmh + delta).clamp(64, 78);
+        if (_currentSpeedKmh > 0) {
+          _activeDistanceKm = double.parse(
+            (_activeDistanceKm + (_currentSpeedKmh / 1200.0)).toStringAsFixed(1),
+          );
         }
-        _activeDistanceKm =
-            double.parse((_activeDistanceKm + 0.1).toStringAsFixed(1));
         if (tickCount % 20 == 0) {
           _activeDurationMinutes++;
         }

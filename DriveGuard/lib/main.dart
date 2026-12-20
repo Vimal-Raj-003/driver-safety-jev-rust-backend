@@ -48,7 +48,14 @@ class _DriveSafeRootAppState extends State<DriveSafeRootApp> {
 
   void _ensureHomeAndRun(VoidCallback action) {
     if (!_appState.isAuthenticated) {
-      _appState.signIn(email: _appState.profile.email);
+      _goToStage(RootFlowStage.auth);
+      return;
+    }
+    if (!_appState.hasCompletedOnboarding ||
+        _appState.profile.fullName.trim().isEmpty ||
+        _appState.contacts.isEmpty) {
+      _goToStage(RootFlowStage.setupUserDetails);
+      return;
     }
     _phoneNavKey.currentState?.popUntil((r) => r.isFirst);
     setState(() => _stage = RootFlowStage.homeShell);

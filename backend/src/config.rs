@@ -12,6 +12,9 @@ pub struct AppConfig {
     pub twilio_auth_token: Option<String>,
     pub twilio_from_number: Option<String>,
     pub voice_call_webhook_url: Option<String>,
+    pub whatsapp_gateway_url: String,
+    pub whatsapp_cloud_access_token: Option<String>,
+    pub whatsapp_phone_number_id: Option<String>,
 }
 
 impl AppConfig {
@@ -45,6 +48,10 @@ impl AppConfig {
             twilio_auth_token: non_empty("TWILIO_AUTH_TOKEN"),
             twilio_from_number: non_empty("TWILIO_FROM_NUMBER"),
             voice_call_webhook_url: non_empty("VOICE_CALL_WEBHOOK_URL"),
+            whatsapp_gateway_url: env::var("WHATSAPP_GATEWAY_URL")
+                .unwrap_or_else(|_| "http://127.0.0.1:3100".to_string()),
+            whatsapp_cloud_access_token: non_empty("WHATSAPP_CLOUD_ACCESS_TOKEN"),
+            whatsapp_phone_number_id: non_empty("WHATSAPP_PHONE_NUMBER_ID"),
         }
     }
 }

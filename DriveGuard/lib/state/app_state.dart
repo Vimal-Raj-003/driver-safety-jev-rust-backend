@@ -2,14 +2,8 @@ import 'dart:async';
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
-import '../services/rust_jev_api_service.dart';
 
 class DriveSafeState extends ChangeNotifier {
-  final RustJevApiService rustBackend = RustJevApiService();
-  bool _isNightStrictMode = false;
-  bool _isOfflineZeroSignal = false;
-  double _headTurnBackSeconds = 0.0;
-  String _lastJevVerdict = 'Deep-Focus Driver ROI Active';
   // Auth & Onboarding State
   bool _isAuthenticated = false;
   bool _hasCompletedOnboarding = true;
@@ -17,7 +11,6 @@ class DriveSafeState extends ChangeNotifier {
   // Permissions & Settings State
   bool _cameraPermissionGranted = true;
   bool _locationPermissionGranted = true;
-  bool _sessionLocationConfirmed = false;
   bool _pushNotificationsEnabled = true;
   bool _audioWarningsEnabled = true;
   bool _voiceGuidanceEnabled = true;
@@ -54,9 +47,9 @@ class DriveSafeState extends ChangeNotifier {
     ),
     const EmergencyContact(
       id: 'c3',
-      name: 'National All-Tower Emergency',
-      relation: 'All-Network GSM Emergency',
-      phone: '112',
+      name: 'Highway Emergency Response',
+      relation: '24x7 Roadside & Medical',
+      phone: '108',
     ),
   ];
 
@@ -184,7 +177,6 @@ class DriveSafeState extends ChangeNotifier {
   bool get hasCompletedOnboarding => _hasCompletedOnboarding;
   bool get cameraPermissionGranted => _cameraPermissionGranted;
   bool get locationPermissionGranted => _locationPermissionGranted;
-  bool get sessionLocationConfirmed => _sessionLocationConfirmed;
   bool get pushNotificationsEnabled => _pushNotificationsEnabled;
   bool get audioWarningsEnabled => _audioWarningsEnabled;
   bool get voiceGuidanceEnabled => _voiceGuidanceEnabled;
@@ -193,19 +185,11 @@ class DriveSafeState extends ChangeNotifier {
 
   DriverProfile get profile => _profile;
   List<EmergencyContact> get contacts => List.unmodifiable(_contacts);
-  EmergencyContact get primaryEmergencyContact => _contacts.firstWhere(
-        (c) => c.isPrimary,
-        orElse: () => _contacts.first,
-      );
 
   bool get isDriving => _isDriving;
   bool get isDrivingPaused => _isDrivingPaused;
   int get currentSpeedKmh => _isDrivingPaused ? 0 : _currentSpeedKmh;
-  bool get isNightStrictMode => _isNightStrictMode;
-  bool get isOfflineZeroSignal => _isOfflineZeroSignal;
-  double get headTurnBackSeconds => _headTurnBackSeconds;
-  String get lastJevVerdict => _lastJevVerdict;
-  int get speedLimitKmh => _isNightStrictMode ? 80 : 100;
+  int get speedLimitKmh => _speedLimitKmh;
   double get activeDistanceKm => _activeDistanceKm;
   int get activeDurationMinutes => _activeDurationMinutes;
   int get activeSafetyScore => _activeSafetyScore;
@@ -287,109 +271,7 @@ class DriveSafeState extends ChangeNotifier {
     if (mobile.trim().isNotEmpty) {
       _profile = _profile.copyWith(mobile: mobile.trim());
     }
-    _syncAuthWithRustBackend();
     notifyListeners();
-  }
-
-  Future<void> _syncAuthWithRustBackend() async {
-    final primary = _contacts.firstWhere(
-      (c) => c.isPrimary,
-      orElse: () => _contacts.first,
-    );
-    await rustBackend.registerDriverAndPrimaryContact(
-      fullName: _profile.fullName,
-      mobileNumber: _profile.mobile,
-      vehicleNumber: _profile.vehicleNumber,
-      primaryContactName: primary.name,
-      primaryContactRelation: primary.relation,
-      primaryContactPhone: primary.phone,
-    );
-  }
-
-  /// Automatically predicts Morning / Afternoon / Evening / Night from phone clock (never manual!)
-  String get autoPredictedPeriod {
-    final hr = DateTime.now().hour;
-    if (hr >= 6 && hr < 12) return 'Morning';
-    if (hr >= 12 && hr < 17) return 'Afternoon';
-    if (hr >= 17 && hr < 18) return 'Evening';
-    if (hr >= 23 || hr < 5) return 'Late Night';
-    return 'Night';
-  }
-
-  void refreshAutoDayNightFromPhoneClock() {
-    final hr = DateTime.now().hour;
-    _isNightStrictMode = (hr >= 18 || hr < 6);
-    _sosCountdownDuration = 10;
-  }
-
-  Future<void> confirmSessionLocationOn() async {
-    await rustBackend.promptOpenDeviceLocation();
-    _sessionLocationConfirmed = true;
-    _locationPermissionGranted = true;
-    notifyListeners();
-  }
-
-  Future<void> executeZeroTouchFamilyAutoCallAndLocation() async {
-    final primary = primaryEmergencyContact;
-    final sosResp = await rustBackend.escalateUnresponsiveSleepToFamilySos(
-      speedKmh: _currentSpeedKmh.toDouble(),
-      forceOfflineQueue: _isOfflineZeroSignal,
-    );
-    final trackingUrl = sosResp?['live_tracking_url'] as String?;
-    await rustBackend.triggerZeroTouchFamilyCallAndLocation(
-      familyPhone: primary.phone,
-      familyName: primary.name,
-      driverName: _profile.fullName,
-      driverPhone: _profile.mobile,
-      vehicleNumber: _profile.vehicleNumber,
-      trackingUrl: trackingUrl,
-    );
-  }
-
-  Future<void> toggleZeroSignalMode() async {
-    _isOfflineZeroSignal = !_isOfflineZeroSignal;
-    if (!_isOfflineZeroSignal) {
-      final synced = await rustBackend.flushOfflineBlackBoxQueue();
-      if (synced > 0) {
-        _lastJevVerdict = 'Signal restored! Auto-synced $synced Black-Box SOS event(s).';
-      }
-    }
-    notifyListeners();
-  }
-
-  /// Evaluates backward/sideways head turn with Rust JEV:
-  /// - <= 60s talking: suppresses false eye-closed sleep alarm!
-  /// - > 60s (> 1 minute): triggers Turn-Forward ("முன்னாடி திரும்புங்க!") alert!
-  Future<bool> evaluateBackwardHeadTurn(double secondsTurnedBack) async {
-    _headTurnBackSeconds = secondsTurnedBack;
-    final resp = await rustBackend.evaluateWithJev(
-      eyeClosedSec: 10.0,
-      earValue: 0.0,
-      headYawDeg: 78.0,
-      headTurnBackSec: secondsTurnedBack,
-      eyesOccludedByHeadTurn: true,
-      speedKmh: _currentSpeedKmh.toDouble(),
-      ambientLightLux: _isNightStrictMode ? 4.5 : 130.0,
-      localHour: _isNightStrictMode ? 23 : 10,
-    );
-    final decision =
-        (resp?['verification'] as Map<String, dynamic>?)?['jev_decision'] as String? ??
-            (secondsTurnedBack > 60.0
-                ? 'TRIGGER_TURN_FORWARD_ALARM'
-                : 'HEAD_TURNED_SUPPRESS_SLEEP_ALARM');
-
-    if (decision == 'TRIGGER_TURN_FORWARD_ALARM') {
-      _monitoringStatus = MonitoringStatus.distracted;
-      _lastJevVerdict = 'முன்னாடி திரும்புங்க! Turned back > 1 min (${secondsTurnedBack.round()}s).';
-      notifyListeners();
-      return true;
-    } else {
-      _monitoringStatus = MonitoringStatus.normal;
-      _lastJevVerdict =
-          'Head turned ${secondsTurnedBack.round()}s (<= 60s) talking — False sleep alarm suppressed!';
-      notifyListeners();
-      return false;
-    }
   }
 
   void signUp({
@@ -527,12 +409,6 @@ class DriveSafeState extends ChangeNotifier {
 
   // Active Driving & Simulation Controls
   void startDriving() {
-    _syncAuthWithRustBackend().then((_) {
-      rustBackend.startTripAndLockDriverFocus(
-        ambientLightLux: _isNightStrictMode ? 4.5 : 135.0,
-        localHour: _isNightStrictMode ? 23 : 10,
-      );
-    });
     _isDriving = true;
     _isDrivingPaused = false;
     _currentSpeedKmh = 72;
@@ -577,15 +453,6 @@ class DriveSafeState extends ChangeNotifier {
   void setSimulatedMonitoringStatus(MonitoringStatus status) {
     _monitoringStatus = status;
     if (status == MonitoringStatus.drowsy) {
-      rustBackend.evaluateWithJev(
-        eyeClosedSec: 2.6,
-        earValue: 0.06,
-        perclosPct: 84.0,
-        headPitchDeg: -18.5,
-        speedKmh: _currentSpeedKmh.toDouble(),
-        ambientLightLux: _isNightStrictMode ? 4.5 : 130.0,
-        localHour: _isNightStrictMode ? 23 : 10,
-      );
       _activeSafetyScore = (_activeSafetyScore - 4).clamp(60, 100);
       _activeSessionEvents.add(
         const TripAlertEvent(
@@ -654,7 +521,6 @@ class DriveSafeState extends ChangeNotifier {
     }
     _isDriving = false;
     _isDrivingPaused = false;
-    _sessionLocationConfirmed = false;
     _monitoringStatus = MonitoringStatus.normal;
     notifyListeners();
     return created;

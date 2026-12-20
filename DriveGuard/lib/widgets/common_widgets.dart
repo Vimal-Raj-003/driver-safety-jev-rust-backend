@@ -133,6 +133,9 @@ class PrimaryGradientButton extends StatelessWidget {
   final bool isLoading;
   final Gradient? gradient;
   final double height;
+  final double fontSize;
+  final double arrowSize;
+  final double arrowSpacing;
 
   const PrimaryGradientButton({
     super.key,
@@ -143,6 +146,9 @@ class PrimaryGradientButton extends StatelessWidget {
     this.isLoading = false,
     this.gradient,
     this.height = 52,
+    this.fontSize = 15.5,
+    this.arrowSize = 19,
+    this.arrowSpacing = 8,
   });
 
   @override
@@ -194,17 +200,17 @@ class PrimaryGradientButton extends StatelessWidget {
                             label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: Colors.white,
-                              fontSize: 15.5,
+                              fontSize: fontSize,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.1,
                             ),
                           ),
                         ),
                         if (trailingArrow) ...[
-                          const SizedBox(width: 8),
-                          const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 19),
+                          SizedBox(width: arrowSpacing),
+                          Icon(Icons.arrow_forward_rounded, color: Colors.white, size: arrowSize),
                         ],
                       ],
                     ),
@@ -269,6 +275,18 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
     }
   }
 
+  String get _driverAssetPath {
+    switch (widget.status) {
+      case MonitoringStatus.drowsy:
+        return 'assets/images/driver_drowsy.jpg';
+      case MonitoringStatus.distracted:
+        return 'assets/images/driver_distracted.jpg';
+      case MonitoringStatus.normal:
+      case MonitoringStatus.accident:
+        return 'assets/images/driver_normal.jpg';
+    }
+  }
+
   String get _pillText {
     if (widget.isScanning) {
       return 'Scanning Face ${(widget.scanProgress * 100).round()}%';
@@ -311,19 +329,50 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(22),
-              child: AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) {
-                  return CustomPaint(
-                    painter: _DriverAvatarAndHudPainter(
-                      status: widget.status,
-                      animValue: _controller.value,
-                      accentColor: _accentColor,
-                      isScanning: widget.isScanning,
-                      scanProgress: widget.scanProgress,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    _driverAssetPath,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.2),
+                  ),
+                  if (widget.status == MonitoringStatus.accident)
+                    Container(
+                      color: AppColors.dangerRed.withValues(alpha: 0.28),
                     ),
-                  );
-                },
+                  // Subtle top vignette so the SIMULATED AI CAM pill stays legible
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 54,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.26),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.isScanning)
+                    AnimatedBuilder(
+                      animation: _controller,
+                      builder: (context, _) {
+                        return CustomPaint(
+                          painter: _ScanLineOverlayPainter(
+                            animValue: _controller.value,
+                            accentColor: _accentColor,
+                          ),
+                        );
+                      },
+                    ),
+                ],
               ),
             ),
           ),
@@ -423,345 +472,38 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
   }
 }
 
-class _DriverAvatarAndHudPainter extends CustomPainter {
-  final MonitoringStatus status;
+class _ScanLineOverlayPainter extends CustomPainter {
   final double animValue;
   final Color accentColor;
-  final bool isScanning;
-  final double scanProgress;
 
-  _DriverAvatarAndHudPainter({
-    required this.status,
+  _ScanLineOverlayPainter({
     required this.animValue,
     required this.accentColor,
-    required this.isScanning,
-    required this.scanProgress,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cx = w * 0.5;
-
-    // Soft car cabin window light gradient
-    final windowPaint = Paint()
+    final scanRect = Rect.fromCenter(
+      center: Offset(size.width * 0.5, size.height * 0.45),
+      width: size.width * 0.55,
+      height: size.height * 0.62,
+    );
+    final scanY = scanRect.top + scanRect.height * ((math.sin(animValue * 2 * math.pi) + 1) / 2);
+    final scanPaint = Paint()
       ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
         colors: [
-          const Color(0xFF7FA6D9).withValues(alpha: 0.25),
-          Colors.transparent,
+          accentColor.withValues(alpha: 0.0),
+          accentColor,
+          accentColor.withValues(alpha: 0.0),
         ],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), windowPaint);
-
-    // Car Seat Headrest behind driver
-    final headrestPaint = Paint()..color = const Color(0xFF1E293B);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, h * 0.56), width: w * 0.44, height: h * 0.62),
-        const Radius.circular(28),
-      ),
-      headrestPaint,
-    );
-
-    // Shoulders / Light-blue collared shirt
-    final shirtPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xFF7CC0F8), Color(0xFF4B94DC)],
-      ).createShader(Rect.fromLTWH(cx - w * 0.3, h * 0.66, w * 0.6, h * 0.36));
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, h * 0.90), width: w * 0.56, height: h * 0.40),
-        const Radius.circular(48),
-      ),
-      shirtPaint,
-    );
-
-    // Diagonal Car Seatbelt across chest
-    final beltPaint = Paint()
-      ..color = const Color(0xFF0F172A)
-      ..strokeWidth = 15
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      Offset(cx - w * 0.23, h * 0.72),
-      Offset(cx + w * 0.14, h * 1.02),
-      beltPaint,
-    );
-
-    // Neck
-    final skinBase = const Color(0xFFF3B893);
-    final skinShadow = const Color(0xFFE09D75);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, h * 0.66), width: 34, height: 34),
-        const Radius.circular(12),
-      ),
-      Paint()..color = skinShadow,
-    );
-
-    // Head offset for distraction / drowsiness
-    double headShiftX = 0;
-    double headShiftY = 0;
-    if (status == MonitoringStatus.distracted) {
-      headShiftX = 18;
-    } else if (status == MonitoringStatus.drowsy) {
-      headShiftY = 8;
-    }
-
-    final headCenter = Offset(cx + headShiftX * 0.4, h * 0.45 + headShiftY);
-    final headW = h * 0.36;
-    final headH = h * 0.43;
-
-    // Ears
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(headCenter.dx - headW * 0.52, headCenter.dy + 4),
-        width: 14,
-        height: 22,
-      ),
-      Paint()..color = skinShadow,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(headCenter.dx + headW * 0.52, headCenter.dy + 4),
-        width: 14,
-        height: 22,
-      ),
-      Paint()..color = skinShadow,
-    );
-
-    // Face 3D radial shaded oval
-    final faceRect = Rect.fromCenter(center: headCenter, width: headW, height: headH);
-    final facePaint = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-0.2, -0.25),
-        radius: 0.85,
-        colors: [const Color(0xFFFAD0B4), skinBase, skinShadow],
-      ).createShader(faceRect);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(faceRect, Radius.circular(headW * 0.46)),
-      facePaint,
-    );
-
-    // Stylish dark hair top
-    final hairPaint = Paint()..color = const Color(0xFF1E1B18);
-    final hairPath = Path()
-      ..moveTo(headCenter.dx - headW * 0.50, headCenter.dy - headH * 0.12)
-      ..quadraticBezierTo(
-        headCenter.dx - headW * 0.52,
-        headCenter.dy - headH * 0.58,
-        headCenter.dx,
-        headCenter.dy - headH * 0.56,
-      )
-      ..quadraticBezierTo(
-        headCenter.dx + headW * 0.54,
-        headCenter.dy - headH * 0.56,
-        headCenter.dx + headW * 0.50,
-        headCenter.dy - headH * 0.12,
-      )
-      ..quadraticBezierTo(
-        headCenter.dx + headW * 0.15,
-        headCenter.dy - headH * 0.34,
-        headCenter.dx - headW * 0.22,
-        headCenter.dy - headH * 0.28,
-      )
-      ..close();
-    canvas.drawPath(hairPath, hairPaint);
-
-    // Facial features shift for head rotation
-    final featureX = headCenter.dx + headShiftX * 0.65;
-    final eyeY = headCenter.dy - 2;
-    final eyeSpacing = headW * 0.22;
-
-    // Eyebrows
-    final browPaint = Paint()
-      ..color = const Color(0xFF2B211B)
-      ..strokeWidth = 3.4
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      Offset(featureX - eyeSpacing - 9, eyeY - 13),
-      Offset(featureX - eyeSpacing + 9, eyeY - 14),
-      browPaint,
-    );
-    canvas.drawLine(
-      Offset(featureX + eyeSpacing - 9, eyeY - 14),
-      Offset(featureX + eyeSpacing + 9, eyeY - 13),
-      browPaint,
-    );
-
-    // Blinking or Closed Eyes
-    final naturalBlink = status == MonitoringStatus.normal && animValue > 0.94;
-    final eyesClosed = status == MonitoringStatus.drowsy || naturalBlink;
-
-    if (eyesClosed) {
-      final closedEyePaint = Paint()
-        ..color = const Color(0xFF2B211B)
-        ..strokeWidth = 3.0
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        Rect.fromCenter(center: Offset(featureX - eyeSpacing, eyeY), width: 18, height: 10),
-        0.1,
-        math.pi - 0.2,
-        false,
-        closedEyePaint,
-      );
-      canvas.drawArc(
-        Rect.fromCenter(center: Offset(featureX + eyeSpacing, eyeY), width: 18, height: 10),
-        0.1,
-        math.pi - 0.2,
-        false,
-        closedEyePaint,
-      );
-    } else {
-      for (final sign in [-1.0, 1.0]) {
-        final ex = featureX + sign * eyeSpacing;
-        canvas.drawOval(
-          Rect.fromCenter(center: Offset(ex, eyeY), width: 18, height: 13),
-          Paint()..color = Colors.white,
-        );
-        final pupilShift = status == MonitoringStatus.distracted ? 4.0 : 0.0;
-        canvas.drawCircle(
-          Offset(ex + pupilShift, eyeY),
-          5.2,
-          Paint()..color = const Color(0xFF2B1D16),
-        );
-        canvas.drawCircle(
-          Offset(ex + pupilShift - 1.5, eyeY - 1.8),
-          1.7,
-          Paint()..color = Colors.white,
-        );
-      }
-    }
-
-    // Nose
-    final nosePaint = Paint()
-      ..color = const Color(0xFFD58C63)
-      ..strokeWidth = 2.4
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final nosePath = Path()
-      ..moveTo(featureX, eyeY + 4)
-      ..lineTo(featureX + 2, eyeY + 15)
-      ..lineTo(featureX - 3, eyeY + 17);
-    canvas.drawPath(nosePath, nosePaint);
-
-    // Mouth (Smile when alert, Yawn oval when drowsy, Neutral when distracted)
-    final mouthY = headCenter.dy + headH * 0.24;
-    if (status == MonitoringStatus.drowsy) {
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(featureX, mouthY + 2), width: 15, height: 18),
-        Paint()..color = const Color(0xFF6E2C2C),
-      );
-    } else if (status == MonitoringStatus.normal) {
-      final smilePaint = Paint()
-        ..color = const Color(0xFF8C3B32)
-        ..strokeWidth = 2.8
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        Rect.fromCenter(center: Offset(featureX, mouthY - 3), width: 20, height: 12),
-        0.2,
-        math.pi - 0.4,
-        false,
-        smilePaint,
-      );
-    } else {
-      canvas.drawLine(
-        Offset(featureX - 8, mouthY),
-        Offset(featureX + 8, mouthY),
-        Paint()
-          ..color = const Color(0xFF8C3B32)
-          ..strokeWidth = 2.8
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-
-    // Glowing AI Tracking Corner Brackets around face (matching Image 1!)
-    final boxRect = Rect.fromCenter(
-      center: Offset(headCenter.dx, headCenter.dy),
-      width: headW * 1.42,
-      height: headH * 1.28,
-    );
-    final bracketPaint = Paint()
-      ..color = accentColor
-      ..strokeWidth = 3.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    const cornerLen = 22.0;
-    const r = 10.0;
-
-    // Top-left
-    canvas.drawPath(
-      Path()
-        ..moveTo(boxRect.left, boxRect.top + cornerLen)
-        ..lineTo(boxRect.left, boxRect.top + r)
-        ..quadraticBezierTo(boxRect.left, boxRect.top, boxRect.left + r, boxRect.top)
-        ..lineTo(boxRect.left + cornerLen, boxRect.top),
-      bracketPaint,
-    );
-    // Top-right
-    canvas.drawPath(
-      Path()
-        ..moveTo(boxRect.right - cornerLen, boxRect.top)
-        ..lineTo(boxRect.right - r, boxRect.top)
-        ..quadraticBezierTo(boxRect.right, boxRect.top, boxRect.right, boxRect.top + r)
-        ..lineTo(boxRect.right, boxRect.top + cornerLen),
-      bracketPaint,
-    );
-    // Bottom-left
-    canvas.drawPath(
-      Path()
-        ..moveTo(boxRect.left, boxRect.bottom - cornerLen)
-        ..lineTo(boxRect.left, boxRect.bottom - r)
-        ..quadraticBezierTo(boxRect.left, boxRect.bottom, boxRect.left + r, boxRect.bottom)
-        ..lineTo(boxRect.left + cornerLen, boxRect.bottom),
-      bracketPaint,
-    );
-    // Bottom-right
-    canvas.drawPath(
-      Path()
-        ..moveTo(boxRect.right - cornerLen, boxRect.bottom)
-        ..lineTo(boxRect.right - r, boxRect.bottom)
-        ..quadraticBezierTo(boxRect.right, boxRect.bottom, boxRect.right, boxRect.bottom - r)
-        ..lineTo(boxRect.right, boxRect.bottom - cornerLen),
-      bracketPaint,
-    );
-
-    // Subtle AI facial landmark dots
-    final dotPaint = Paint()..color = accentColor.withValues(alpha: 0.75);
-    for (final pt in [
-      Offset(featureX - eyeSpacing, eyeY),
-      Offset(featureX + eyeSpacing, eyeY),
-      Offset(featureX, eyeY + 14),
-      Offset(featureX - 10, mouthY),
-      Offset(featureX + 10, mouthY),
-    ]) {
-      canvas.drawCircle(pt, 2.0, dotPaint);
-    }
-
-    // Scanning horizontal laser sweep during Face Registration
-    if (isScanning) {
-      final scanY = boxRect.top + boxRect.height * ((math.sin(animValue * 2 * math.pi) + 1) / 2);
-      final scanPaint = Paint()
-        ..shader = LinearGradient(
-          colors: [
-            accentColor.withValues(alpha: 0.0),
-            accentColor,
-            accentColor.withValues(alpha: 0.0),
-          ],
-        ).createShader(Rect.fromLTWH(boxRect.left, scanY - 2, boxRect.width, 4))
-        ..strokeWidth = 3;
-      canvas.drawLine(Offset(boxRect.left, scanY), Offset(boxRect.right, scanY), scanPaint);
-    }
+      ).createShader(Rect.fromLTWH(scanRect.left, scanY - 2, scanRect.width, 4))
+      ..strokeWidth = 3;
+    canvas.drawLine(Offset(scanRect.left, scanY), Offset(scanRect.right, scanY), scanPaint);
   }
 
   @override
-  bool shouldRepaint(covariant _DriverAvatarAndHudPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _ScanLineOverlayPainter oldDelegate) =>
+      oldDelegate.animValue != animValue || oldDelegate.accentColor != accentColor;
 }
 
 /// Animated ECG / Biometric Pulse Waveform matching Image 1 bottom of Driver Monitoring

@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
 import '../state/app_state.dart';
@@ -66,6 +66,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
 
     final s = widget.appState;
     if (_viewIndex == 0 && !s.isDrivingPaused && s.currentSpeedKmh > 0) {
+      // Scale road & tree scroll speed directly with km/h
       final speedFactor = s.currentSpeedKmh / 65.0;
       _roadPhase.value = (_roadPhase.value + dt * 0.85 * speedFactor) % 1.0;
     }
@@ -457,11 +458,11 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                             ],
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
 
                         // Live ECG Biometric Pulse Waveform matching Image 1 Screen #6
                         GlassCard(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Column(
                             children: [
                               Row(
@@ -487,14 +488,16 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                                   ),
                                 ],
                               ),
-                              EcgWaveformBar(color: accent, height: 44),
+                              const SizedBox(height: 4),
+                              EcgWaveformBar(color: accent, height: 48),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
 
                         // Interactive Demo Simulation Bar
                         _buildDemoAlertTriggersBar(s),
+                        const SizedBox(height: 6),
                       ],
                     ),
                   ),
@@ -606,31 +609,17 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
               ),
               const SizedBox(width: 6),
               _SimChip(
-                label: 'Talk 25s',
-                color: AppColors.primaryBlue,
-                isActive: false,
-                onTap: () async {
-                  await s.evaluateBackwardHeadTurn(25.0);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(s.lastJevVerdict)),
-                    );
-                  }
-                },
-              ),
-              const SizedBox(width: 6),
-              _SimChip(
-                label: 'Back >1m',
+                label: 'Distracted',
                 color: AppColors.distractionOrange,
                 isActive: s.monitoringStatus == MonitoringStatus.distracted,
-                onTap: () async {
-                  final shouldAlert = await s.evaluateBackwardHeadTurn(65.0);
-                  if (shouldAlert) widget.onOpenDistractionAlert();
+                onTap: () {
+                  s.setSimulatedMonitoringStatus(MonitoringStatus.distracted);
+                  widget.onOpenDistractionAlert();
                 },
               ),
               const SizedBox(width: 6),
               _SimChip(
-                label: 'SOS',
+                label: 'SOS Crash',
                 color: AppColors.dangerRed,
                 isActive: s.monitoringStatus == MonitoringStatus.accident,
                 onTap: () {
@@ -822,8 +811,10 @@ class _SpeedMotionOverlayPainter extends CustomPainter {
     final intensity = ((speedKmh - 15) / 95.0).clamp(0.0, 1.0);
     final vanish = Offset(w * 0.50, h * 0.54);
 
+    // Subtle radial perspective wind streaks along left & right highway edges
     const streakCount = 10;
-    final streakPaint = Paint()..strokeCap = StrokeCap.round;
+    final streakPaint = Paint()
+      ..strokeCap = StrokeCap.round;
 
     for (int i = 0; i < streakCount; i++) {
       final side = i.isEven ? -1.0 : 1.0;

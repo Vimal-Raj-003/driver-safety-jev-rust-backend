@@ -373,7 +373,7 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
                               child: Text(
                                 'Skip',
                                 style: TextStyle(
-                                  fontSize: 15,
+                                  fontSize: 17,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.navyMuted,
                                 ),
@@ -389,6 +389,9 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
                       child: PrimaryGradientButton(
                         label: _pageIndex < _slides.length - 1 ? 'Next' : 'Get Started',
                         trailingArrow: true,
+                        fontSize: 17.5,
+                        arrowSize: 22,
+                        arrowSpacing: 14,
                         onPressed: () {
                           if (_pageIndex < _slides.length - 1) {
                             setState(() => _pageIndex++);
@@ -587,7 +590,7 @@ class _AuthScreenState extends State<AuthScreen> {
             left: 0,
             right: 0,
             bottom: 0,
-            height: 235,
+            height: 155,
             child: IgnorePointer(
               child: CustomPaint(painter: _HighwayFooterPainter()),
             ),
@@ -598,8 +601,8 @@ class _AuthScreenState extends State<AuthScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final topGap = _isSignUp
-                    ? (constraints.maxHeight * 0.11).clamp(44.0, 96.0)
-                    : (constraints.maxHeight * 0.16).clamp(64.0, 132.0);
+                    ? (constraints.maxHeight * 0.05).clamp(18.0, 36.0)
+                    : (constraints.maxHeight * 0.08).clamp(28.0, 56.0);
                 return SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(horizontal: 26),
                   child: ConstrainedBox(
@@ -613,11 +616,11 @@ class _AuthScreenState extends State<AuthScreen> {
                           // Large transparent DriveGuard Logo matching reference proportions
                           Image.asset(
                             'assets/images/driveguard_logo_transparent.png',
-                            width: 245,
-                            height: 140,
+                            width: 215,
+                            height: 112,
                             fit: BoxFit.contain,
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
 
                           // Heading
                           Text(
@@ -652,43 +655,48 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                             ),
                           ],
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 28),
 
-                          // Segmented Toggle: Phone | Email
-                          Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryBlue.withValues(alpha: 0.09),
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: _AuthModeTab(
-                                    label: 'Phone',
-                                    isActive: !_useEmail,
-                                    onTap: () => setState(() {
-                                      _useEmail = false;
-                                      _otpSent = false;
-                                      _contactCtrl.clear();
-                                    }),
-                                  ),
+                          // Compact Centered Segmented Toggle: Phone | Email
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 240),
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryBlue.withValues(alpha: 0.09),
+                                  borderRadius: BorderRadius.circular(24),
                                 ),
-                                Expanded(
-                                  child: _AuthModeTab(
-                                    label: 'Email',
-                                    isActive: _useEmail,
-                                    onTap: () => setState(() {
-                                      _useEmail = true;
-                                      _otpSent = false;
-                                      _contactCtrl.clear();
-                                    }),
-                                  ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _AuthModeTab(
+                                        label: 'Phone',
+                                        isActive: !_useEmail,
+                                        onTap: () => setState(() {
+                                          _useEmail = false;
+                                          _otpSent = false;
+                                          _contactCtrl.clear();
+                                        }),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _AuthModeTab(
+                                        label: 'Email',
+                                        isActive: _useEmail,
+                                        onTap: () => setState(() {
+                                          _useEmail = true;
+                                          _otpSent = false;
+                                          _contactCtrl.clear();
+                                        }),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 28),
 
                           // Full Name (Sign Up only)
                           if (_isSignUp) ...[
@@ -765,18 +773,23 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                           ],
 
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 30),
 
                           // Primary Pill Gradient Button ("Send OTP ->")
-                          _PillArrowButton(
-                            label: _otpSent
-                                ? (_isSignUp ? 'Verify & Create Account' : 'Verify & Sign In')
-                                : 'Send OTP',
-                            isLoading: _isLoading,
-                            onPressed: _otpSent ? _verifyAndSubmit : _sendOtpOrContinue,
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: _otpSent ? 300 : 235),
+                              child: _PillArrowButton(
+                                label: _otpSent
+                                    ? (_isSignUp ? 'Verify & Create Account' : 'Verify & Sign In')
+                                    : 'Send OTP',
+                                isLoading: _isLoading,
+                                onPressed: _otpSent ? _verifyAndSubmit : _sendOtpOrContinue,
+                              ),
+                            ),
                           ),
 
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 28),
 
                           // Divider: or continue with
                           Row(
@@ -804,7 +817,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 18),
 
                           // Compact Social Icon-Only Buttons (Google & Apple)
                           Row(
@@ -828,7 +841,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             ],
                           ),
 
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 32),
 
                           // Clean Footer Toggle: New to DriveGuard? Create Account
                           Wrap(
@@ -861,7 +874,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 170),
+                          const SizedBox(height: 130),
                         ],
                       ),
                     ),

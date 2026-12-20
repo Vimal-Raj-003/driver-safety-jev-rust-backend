@@ -72,8 +72,11 @@ pub async fn live_family_monitor_page(Path(trip_id): Path<Uuid>) -> Html<String>
         document.getElementById('visionVal').textContent = t.vision_mode;
 
         const modeEl = document.getElementById('modeBadge');
-        modeEl.textContent = t.safety_mode === 'night_strict' ? 'NIGHT STRICT SAFETY' : 'MORNING / DAY MODE';
-        modeEl.className = 'badge ' + (t.safety_mode === 'night_strict' ? 'night' : 'day');
+        const hr = new Date().getHours();
+        const period = (hr >= 5 && hr < 12) ? '🌅 MORNING' : (hr >= 12 && hr < 17) ? '☀️ AFTERNOON' : (hr >= 17 && hr < 18) ? '🌇 EVENING' : '🌙 NIGHT';
+        const isNightNow = (t.safety_mode === 'night_strict') && (hr >= 18 || hr < 6);
+        modeEl.textContent = period + (isNightNow ? ' • EXTRA SAFETY' : ' • AUTO PREDICTED');
+        modeEl.className = 'badge ' + (isNightNow ? 'night' : 'day');
 
         const stEl = document.getElementById('statusBadge');
         stEl.textContent = t.status.replace('_', ' ');

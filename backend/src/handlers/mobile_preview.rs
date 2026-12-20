@@ -392,7 +392,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
                 <img src="/assets/images/driveguard_logo.jpg" style="width:46px;height:46px;border-radius:14px;object-fit:cover;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.1);" alt="DriveGuard" />
                 <div>
                   <div style="font-size:19px;font-weight:900;" id="helloDriverTxt">Hello, Driver 👋</div>
-                  <div style="font-size:12.5px;color:var(--muted);">Automatic Safety Protection</div>
+                  <div style="font-size:12px;font-weight:700;color:var(--blue);margin-top:2px;" id="homeAutoSkyTxt">☀️ Predicting Day / Night...</div>
                 </div>
               </div>
               <button onclick="triggerImmediateSos('manual_sos')" style="background:#FEE2E2;color:var(--red);border:1px solid rgba(220,38,38,0.3);padding:8px 13px;border-radius:20px;font-weight:900;font-size:12px;cursor:pointer;">
@@ -498,8 +498,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             </div>
 
             <div class="cam-sub-chips">
-              <span class="sub-chip" id="dayNightBadge">☀️ Day</span>
-              <span class="sub-chip"><b id="liveSpeedVal">0</b> km/h</span>
+              <span class="sub-chip" id="dayNightBadge" style="pointer-events:none;">☀️ Auto Predicting...</span>
+              <span class="sub-chip" style="pointer-events:none;"><b id="liveSpeedVal">0</b> km/h</span>
               <a class="sub-chip" id="shareFamilyMapBtn" href="#" target="_blank">🗺️ Map</a>
             </div>
           </div>
@@ -602,9 +602,114 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       document.getElementById("networkBadge").textContent =
         navigator.onLine ? "📶 Online" : "📵 Offline Safe";
+      updateAutomaticDayNightPrediction();
     }
+
+    // Astronomical Sunrise/Sunset math from phone date + GPS latitude (works 100% offline too!)
+    function computeSolarHours(latDeg) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), 0, 0);
+      const dayOfYear = Math.floor((now - start) / 86400000);
+      const latRad = Math.max(-60, Math.min(60, latDeg)) * (Math.PI / 180);
+      const decl = (23.44 * Math.PI / 180) * Math.sin(((360 / 365) * (dayOfYear - 81)) * (Math.PI / 180));
+      const cosW = Math.max(-0.98, Math.min(0.98, -Math.tan(latRad) * Math.tan(decl)));
+      const halfDay = (Math.acos(cosW) * (180 / Math.PI)) / 15;
+      return {
+        sunrise: Math.max(4.5, Math.min(7.5, 12 - halfDay)),
+        sunset: Math.max(17.2, Math.min(19.8, 12 + halfDay))
+      };
+    }
+
+    function weatherCodeToText(code, isNight) {
+      if (code === 0) return isNight ? "Clear Night" : "Clear Sky";
+      if (code <= 3) return "Partly Cloudy";
+      if (code === 45 || code === 48) return "Foggy";
+      if (code >= 51 && code <= 67) return "Rain";
+      if (code >= 80 && code <= 82) return "Showers";
+      if (code >= 95) return "Thunderstorm";
+      return isNight ? "Night Sky" : "Daylight";
+    }
+
+    // Google-Weather-style Live Sky & Sunrise/Sunset Fetch (Open-Meteo: 100% free, no key needed)
+    async function fetchLiveSkyPrediction(lat, lng) {
+      const nowMs = Date.now();
+      if (nowMs - lastWeatherFetchMs < 300000) return; // refresh every 5 mins
+      lastWeatherFetchMs = nowMs;
+      try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&current=temperature_2m,is_day,weather_code&daily=sunrise,sunset&timezone=auto&forecast_days=1`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.daily && data.daily.sunrise && data.daily.sunset) {
+          const sr = new Date(data.daily.sunrise[0]);
+          const ss = new Date(data.daily.sunset[0]);
+          solarSunriseHour = sr.getHours() + sr.getMinutes() / 60;
+          solarSunsetHour = ss.getHours() + ss.getMinutes() / 60;
+        }
+        if (data.current) {
+          weatherApiIsDay = data.current.is_day === 1;
+          const temp = Math.round(data.current.temperature_2m);
+          const desc = weatherCodeToText(data.current.weather_code, !weatherApiIsDay);
+          liveWeatherTag = ` • ${temp}°C ${desc}`;
+        }
+        updateAutomaticDayNightPrediction();
+      } catch (_) {
+        // Offline fallback uses phone clock + solar equation seamlessly
+      }
+    }
+
+    // 100% Automatic Day / Morning / Afternoon / Evening / Night Prediction (Never manual!)
+    function updateAutomaticDayNightPrediction() {
+      const now = new Date();
+      const hr = now.getHours();
+      const decHr = hr + now.getMinutes() / 60;
+
+      if (!lastWeatherFetchMs) {
+        const solar = computeSolarHours(currentLat);
+        solarSunriseHour = solar.sunrise;
+        solarSunsetHour = solar.sunset;
+      }
+
+      const isDayBySun = decHr >= solarSunriseHour && decHr < solarSunsetHour;
+      const isDayNow = weatherApiIsDay !== null ? (weatherApiIsDay && isDayBySun) || isDayBySun : isDayBySun;
+      isNightEnvironment = !isDayNow;
+
+      let icon = "☀️";
+      if (isDayNow) {
+        if (hr < 12) { autoPredictedLabel = "Morning"; icon = "🌅"; }
+        else if (hr < 17) { autoPredictedLabel = "Afternoon"; icon = "☀️"; }
+        else { autoPredictedLabel = "Evening"; icon = "🌇"; }
+      } else {
+        if (hr >= 23 || hr < 5) { autoPredictedLabel = "Late Night"; icon = "🌙"; }
+        else { autoPredictedLabel = "Night"; icon = "🌙"; }
+      }
+
+      const safetyHint = isNightEnvironment ? " (Night Extra-Safety)" : "";
+      const homeEl = document.getElementById("homeAutoSkyTxt");
+      if (homeEl) {
+        homeEl.textContent = `${icon} ${autoPredictedLabel}${liveWeatherTag}${safetyHint}`;
+      }
+      const camEl = document.getElementById("dayNightBadge");
+      if (camEl) {
+        camEl.textContent = `${icon} ${autoPredictedLabel}${liveWeatherTag}`;
+      }
+    }
+
     refreshClock();
-    setInterval(refreshClock, 10000);
+    fetchLiveSkyPrediction(currentLat, currentLng);
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (p) => {
+          currentLat = p.coords.latitude;
+          currentLng = p.coords.longitude;
+          lastWeatherFetchMs = 0;
+          fetchLiveSkyPrediction(currentLat, currentLng);
+        },
+        () => {},
+        { timeout: 5000 }
+      );
+    }
+    setInterval(refreshClock, 15000);
 
     let authToken = localStorage.getItem("dg_token") || null;
     let currentTripId = null;
@@ -633,6 +738,12 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let yawnStartMs = null;
     let lastKnownYawDeg = 0;
     let isNightEnvironment = false;
+    let autoPredictedLabel = "Day";
+    let liveWeatherTag = "";
+    let weatherApiIsDay = null;
+    let solarSunriseHour = 6.0;
+    let solarSunsetHour = 18.35;
+    let lastWeatherFetchMs = 0;
     let lastFrameBrightnessCheckMs = 0;
     let lastTelemetryPushMs = 0;
 
@@ -966,13 +1077,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         // Enable shadow-lifting pre-filter when face is backlit (bright ceiling light behind head) or dim!
         useBacklightBoost = (faceLuma < 105) || (topLuma - faceLuma > 55);
 
-        const hour = new Date().getHours();
-        const nightClock = (hour >= 18 || hour < 6);
-        isNightEnvironment = faceLuma < 52 || nightClock;
-
-        document.getElementById("dayNightBadge").textContent =
-          isNightEnvironment ? "🌙 Night" : "☀️ Day";
-        document.getElementById("phoneFrame").classList.toggle("night-glow", faceLuma < 48);
+        // Day vs Night is strictly predicted by Phone Clock + Sun/Weather (never falsely flipped by indoor shade!)
+        updateAutomaticDayNightPrediction();
+        // Warm edge glow activates ONLY during real Night when cabin is dark
+        document.getElementById("phoneFrame").classList.toggle("night-glow", isNightEnvironment && faceLuma < 52);
       } catch (_) {}
     }
 

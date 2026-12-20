@@ -300,10 +300,20 @@ class DriveSafeState extends ChangeNotifier {
     );
   }
 
-  Future<void> toggleNightStrictMode() async {
-    _isNightStrictMode = !_isNightStrictMode;
+  /// Automatically predicts Morning / Afternoon / Evening / Night from phone clock (never manual!)
+  String get autoPredictedPeriod {
+    final hr = DateTime.now().hour;
+    if (hr >= 6 && hr < 12) return 'Morning';
+    if (hr >= 12 && hr < 17) return 'Afternoon';
+    if (hr >= 17 && hr < 18) return 'Evening';
+    if (hr >= 23 || hr < 5) return 'Late Night';
+    return 'Night';
+  }
+
+  void refreshAutoDayNightFromPhoneClock() {
+    final hr = DateTime.now().hour;
+    _isNightStrictMode = (hr >= 18 || hr < 6);
     _sosCountdownDuration = _isNightStrictMode ? 8 : 12;
-    notifyListeners();
   }
 
   Future<void> toggleZeroSignalMode() async {

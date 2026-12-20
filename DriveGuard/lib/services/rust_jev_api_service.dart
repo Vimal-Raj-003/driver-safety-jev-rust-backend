@@ -6,10 +6,10 @@ import 'package:http/http.dart' as http;
 class RustJevApiService {
   static const MethodChannel _emergencyChannel =
       MethodChannel('ai.drivesafe/emergency_bridge');
-  /// Default local/LAN Rust backend URL (override via --dart-define=RUST_API_URL=http://192.168.1.14:8090)
+  /// Default production Hostinger Rust backend URL (override via --dart-define=RUST_API_URL=http://127.0.0.1:8090)
   static const String baseUrl = String.fromEnvironment(
     'RUST_API_URL',
-    defaultValue: 'http://127.0.0.1:8090',
+    defaultValue: 'https://driveguard.vimsenterprise.com',
   );
 
   String? _jwtToken;

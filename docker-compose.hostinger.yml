@@ -26,7 +26,7 @@ services:
     environment:
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: 8090
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://driveguard.194-164-148-104.sslip.io}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://driveguard.vimsenterprise.com}
       DATABASE_URL: postgres://postgres:driveguard_pg_prod_password_2026@postgres:5432/driver_safety_db
       JWT_SECRET: ${JWT_SECRET:-driveguard_hostinger_prod_jwt_secret_2026}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}

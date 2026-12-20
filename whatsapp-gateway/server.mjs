@@ -5,12 +5,15 @@ import dns from "node:dns/promises";
 import nodemailer from "nodemailer";
 import pino from "pino";
 import QRCode from "qrcode";
-import makeWASocket, {
+import * as BaileysPkg from "@whiskeysockets/baileys";
+
+const makeWASocket = BaileysPkg.makeWASocket || BaileysPkg.default;
+const {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
   useMultiFileAuthState
-} from "@whiskeysockets/baileys";
+} = BaileysPkg;
 
 const PORT = Number(process.env.PORT || 3100);
 const AUTH_DIR = process.env.AUTH_DIR || "/app/auth_info";
@@ -18,6 +21,8 @@ const DEFAULT_WA_SENDER = String(process.env.WHATSAPP_SENDER_NUMBER || "").repla
 const logger = pino({ level: "warn" });
 
 let sock = null;
+let socketGeneration = 0;
+let reconnectTimer = null;
 let isConnected = false;
 let senderNumber = null;
 let latestQr = null;
@@ -57,17 +62,39 @@ function clearAuthFolder() {
   }
 }
 
+function destroyActiveSocket() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (sock) {
+    const old = sock;
+    sock = null;
+    try {
+      old.ev.removeAllListeners("connection.update");
+      old.ev.removeAllListeners("creds.update");
+    } catch (_) {}
+    try {
+      old.end(undefined);
+    } catch (_) {}
+  }
+}
+
 async function startWhatsAppSocket() {
+  destroyActiveSocket();
+  const myGen = ++socketGeneration;
+
   fs.mkdirSync(AUTH_DIR, { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  let version = [2, 3000, 1017531287];
+
+  let version = undefined;
   try {
     const latest = await fetchLatestBaileysVersion();
     if (latest?.version) version = latest.version;
   } catch (_) {}
 
-  sock = makeWASocket({
-    version,
+  const activeSock = makeWASocket({
+    ...(version ? { version } : {}),
     logger,
     auth: state,
     printQRInTerminal: false,
@@ -75,10 +102,15 @@ async function startWhatsAppSocket() {
     markOnlineOnConnect: false,
     syncFullHistory: false
   });
+  sock = activeSock;
 
-  sock.ev.on("creds.update", saveCreds);
+  activeSock.ev.on("creds.update", () => {
+    if (myGen !== socketGeneration) return;
+    saveCreds().catch(() => {});
+  });
 
-  sock.ev.on("connection.update", async (update) => {
+  activeSock.ev.on("connection.update", async (update) => {
+    if (myGen !== socketGeneration) return;
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
       latestQr = qr;
@@ -94,7 +126,7 @@ async function startWhatsAppSocket() {
       connectionState = "connected";
       latestQr = null;
       latestQrDataUrl = null;
-      const rawId = sock.user?.id || "";
+      const rawId = activeSock.user?.id || "";
       senderNumber = rawId.split(":")[0].split("@")[0] || null;
       console.log("DriveGuard WhatsApp Sender Connected:", senderNumber);
       resolveQrWaiters();
@@ -109,9 +141,12 @@ async function startWhatsAppSocket() {
         lastPairingCode = null;
         clearAuthFolder();
       }
-      setTimeout(() => {
-        startWhatsAppSocket().catch((err) => console.error("Restart WA error:", err));
-      }, 2200);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => {
+        if (myGen === socketGeneration) {
+          startWhatsAppSocket().catch((err) => console.error("Restart WA error:", err));
+        }
+      }, 2500);
     }
   });
 }
@@ -157,41 +192,36 @@ async function deliverEmailOtp({ toEmail, otpCode }) {
       return { ok: true, mode: "ses_smtp", messageId: info.messageId };
     } catch (err) {
       primaryErr = err;
-      console.warn("Primary SES SMTP failed:", err?.message || err);
     }
   }
 
   // Secondary Direct MX fallback from SPF-authorized VPS IP (vimsenterprise.com SPF +ip4:194.164.148.104)
-  try {
-    const domain = toEmail.split("@")[1];
-    if (domain) {
-      const mxRecords = await dns.resolveMx(domain);
-      mxRecords.sort((a, b) => a.priority - b.priority);
-      if (mxRecords.length > 0) {
-        const directTransport = nodemailer.createTransport({
-          host: mxRecords[0].exchange,
-          port: 25,
-          secure: false,
-          name: "vimsenterprise.com",
-          tls: { rejectUnauthorized: false },
-          connectionTimeout: 6000,
-          greetingTimeout: 6000
-        });
-        const info = await directTransport.sendMail({
-          from: smtpFrom,
-          to: toEmail,
-          subject,
-          text,
-          html
-        });
-        return { ok: true, mode: "direct_mx_spf", messageId: info.messageId };
-      }
+  const domain = toEmail.split("@")[1];
+  if (domain) {
+    const mxRecords = await dns.resolveMx(domain);
+    mxRecords.sort((a, b) => a.priority - b.priority);
+    if (mxRecords.length > 0) {
+      const directTransport = nodemailer.createTransport({
+        host: mxRecords[0].exchange,
+        port: 25,
+        secure: false,
+        name: "vimsenterprise.com",
+        tls: { rejectUnauthorized: false },
+        connectionTimeout: 7000,
+        greetingTimeout: 7000
+      });
+      const info = await directTransport.sendMail({
+        from: smtpFrom,
+        to: toEmail,
+        subject,
+        text,
+        html
+      });
+      return { ok: true, mode: "direct_mx_spf", messageId: info.messageId };
     }
-  } catch (mxErr) {
-    console.warn("Direct MX fallback failed:", mxErr?.message || mxErr);
   }
 
-  throw primaryErr || new Error("Email SMTP credentials not configured or rejected by SES");
+  throw primaryErr || new Error("Email delivery failed");
 }
 
 function readJsonBody(req) {
@@ -235,12 +265,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/reset") {
-      try { sock?.end(undefined); } catch (_) {}
       isConnected = false;
       senderNumber = null;
       latestQr = null;
       latestQrDataUrl = null;
       lastPairingCode = null;
+      destroyActiveSocket();
       clearAuthFolder();
       await startWhatsAppSocket();
       return sendJson(res, 200, { ok: true, message: "WhatsApp auth state reset" });
@@ -250,7 +280,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const digits = String(body.phone || DEFAULT_WA_SENDER || "").replace(/\D/g, "");
       if (digits.length < 10) {
-        return sendJson(res, 400, { ok: false, error: "Enter full phone number with country code (e.g. 919940660868)" });
+        return sendJson(res, 400, { ok: false, error: "Enter full phone number with country code" });
       }
       if (isConnected) {
         return sendJson(res, 200, {
@@ -259,8 +289,6 @@ const server = http.createServer(async (req, res) => {
           sender_number: senderNumber
         });
       }
-      // Fresh socket state ensures clean pairing code generation
-      try { sock?.end(undefined); } catch (_) {}
       latestQr = null;
       clearAuthFolder();
       await startWhatsAppSocket();
@@ -281,22 +309,25 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/send-otp") {
       const body = await readJsonBody(req);
-      const digits = String(body.to_phone || "").replace(/\D/g, "");
+      let digits = String(body.to_phone || "").replace(/\D/g, "");
+      if (digits.length === 10) {
+        digits = "91" + digits;
+      }
       const otpCode = String(body.otp_code || "").trim();
       if (digits.length < 8 || !otpCode) {
-        return sendJson(res, 400, { ok: false, error: "to_phone and otp_code are required" });
+        return sendJson(res, 400, { ok: false, error: "Valid WhatsApp mobile number and OTP required" });
       }
       if (!isConnected || !sock) {
         return sendJson(res, 503, {
           ok: false,
           sender_linked: false,
-          error: "WhatsApp sender number (+91 9940660868) is awaiting one-time device link approval on WhatsApp."
+          error: "WhatsApp sender is reconnecting — please try again in 3 seconds."
         });
       }
 
       let targetJid = `${digits}@s.whatsapp.net`;
       try {
-        const lookup = await sock.onWhatsApp(targetJid);
+        const lookup = await sock.onWhatsApp(digits);
         if (Array.isArray(lookup) && lookup.length > 0) {
           if (lookup[0].exists === false) {
             return sendJson(res, 400, {
@@ -306,11 +337,13 @@ const server = http.createServer(async (req, res) => {
           }
           if (lookup[0].jid) targetJid = lookup[0].jid;
         }
-      } catch (_) {}
+      } catch (lookupErr) {
+        console.warn("onWhatsApp lookup non-fatal warning:", lookupErr?.message || lookupErr);
+      }
 
       const text =
         `🛡️ *DriveGuard Login OTP*\n\n` +
-        `Your one-time verification code is: *${otpCode}*\n\n` +
+        `Your 6-digit verification code is: *${otpCode}*\n\n` +
         `Valid for 5 minutes. Do not share this code with anyone.`;
 
       await sock.sendMessage(targetJid, { text });
@@ -343,5 +376,5 @@ const server = http.createServer(async (req, res) => {
 startWhatsAppSocket().catch((err) => console.error("Initial WA start error:", err));
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`DriveGuard WhatsApp + Email OTP Gateway listening on 0.0.0.0:${PORT}`);
+  console.log(`DriveGuard WhatsApp + Email OTP Gateway v2.0 listening on 0.0.0.0:${PORT}`);
 });

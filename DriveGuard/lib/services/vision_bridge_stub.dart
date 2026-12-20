@@ -11,6 +11,18 @@ class VisionBridge {
 
   static Future<bool> requestCameraAccess() async => true;
 
+  static Future<bool> startFaceCalibration() async => true;
+
+  static void stopFaceCalibration() {}
+
+  static void setVehicleSpeed(int kmh) {}
+
+  static void saveLocalValue(String key, String value) {}
+
+  static String getLocalValue(String key) => '';
+
+  static void removeLocalValue(String key) {}
+
   static void requestLocationAccess() {}
 
   static Future<bool> startDrivingMonitor() async => true;

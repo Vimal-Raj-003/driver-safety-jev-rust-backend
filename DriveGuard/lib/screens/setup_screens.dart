@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
+import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -10,6 +11,7 @@ class UserDetailsSetupScreen extends StatefulWidget {
   final DriveSafeState appState;
   final VoidCallback onNext;
   final VoidCallback? onBack;
+  final VoidCallback? onSwitchAccount;
   final bool isEditMode;
 
   const UserDetailsSetupScreen({
@@ -17,6 +19,7 @@ class UserDetailsSetupScreen extends StatefulWidget {
     required this.appState,
     required this.onNext,
     this.onBack,
+    this.onSwitchAccount,
     this.isEditMode = false,
   });
 
@@ -72,9 +75,12 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     super.dispose();
   }
 
-  void _saveAndContinue() {
+  bool _isSaving = false;
+
+  Future<void> _saveAndContinue() async {
     if (!_formKey.currentState!.validate()) return;
-    widget.appState.updateProfile(
+    setState(() => _isSaving = true);
+    await widget.appState.updateProfile(
       fullName: _nameCtrl.text.trim(),
       mobile: _mobileCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
@@ -83,6 +89,8 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
       vehicleModel: _modelCtrl.text.trim(),
       avatarIndex: _avatarIndex,
     );
+    if (!mounted) return;
+    setState(() => _isSaving = false);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Driver & Vehicle details saved!')),
     );
@@ -152,6 +160,39 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                       IconButton(
                         onPressed: widget.onBack,
                         icon: const Icon(Icons.arrow_back_rounded),
+                      )
+                    else if (widget.onSwitchAccount != null)
+                      IconButton(
+                        tooltip: 'Switch Account / Log Out',
+                        onPressed: () {
+                          showDialog<void>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Switch Account?'),
+                              content: const Text(
+                                'Do you want to log out and sign in with a different WhatsApp or Email account?',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('Stay Here'),
+                                ),
+                                FilledButton(
+                                  onPressed: () {
+                                    Navigator.pop(ctx);
+                                    widget.onSwitchAccount!();
+                                  },
+                                  child: const Text('Log Out'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.logout_rounded,
+                          size: 20,
+                          color: AppColors.navyMuted,
+                        ),
                       )
                     else
                       const SizedBox(width: 48),
@@ -305,7 +346,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                     : null,
                               ),
                               const SizedBox(height: 14),
-                              _fieldLabel('Email Address'),
+                              _fieldLabel('Email Address (Optional)'),
                               TextFormField(
                                 controller: _emailCtrl,
                                 keyboardType: TextInputType.emailAddress,
@@ -313,8 +354,11 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                   hint: 'name@example.com',
                                   icon: Icons.email_outlined,
                                 ),
-                                validator: (v) =>
-                                    (v == null || !v.contains('@')) ? 'Enter valid email' : null,
+                                validator: (v) {
+                                  final val = (v ?? '').trim();
+                                  if (val.isEmpty) return null;
+                                  return !val.contains('@') ? 'Enter valid email' : null;
+                                },
                               ),
                             ],
                           ),
@@ -379,6 +423,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                         PrimaryGradientButton(
                           label: widget.isEditMode ? 'Save Changes' : 'Next: Face Registration',
                           trailingArrow: !widget.isEditMode,
+                          isLoading: _isSaving,
                           onPressed: _saveAndContinue,
                         ),
                         const SizedBox(height: 16),
@@ -424,13 +469,14 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
   void initState() {
     super.initState();
     if (widget.appState.cameraPermissionGranted) {
-      unawaited(widget.appState.requestRealCameraAccess());
+      unawaited(VisionBridge.startFaceCalibration());
     }
   }
 
   @override
   void dispose() {
     _scanTimer?.cancel();
+    VisionBridge.stopFaceCalibration();
     super.dispose();
   }
 
@@ -440,11 +486,27 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
       _isCompleted = false;
       _progress = 0.05;
     });
+    unawaited(VisionBridge.startFaceCalibration());
 
+    int ticksWaitingForFace = 0;
     _scanTimer?.cancel();
     _scanTimer = Timer.periodic(const Duration(milliseconds: 120), (timer) {
       if (!mounted) {
         timer.cancel();
+        return;
+      }
+      final faceVisible =
+          !VisionBridge.isLiveCameraSupported || widget.appState.liveFaceDetected;
+      if (!faceVisible) {
+        ticksWaitingForFace++;
+        if (ticksWaitingForFace == 12) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              duration: Duration(seconds: 2),
+              content: Text('Please position your face clearly in front of the camera.'),
+            ),
+          );
+        }
         return;
       }
       setState(() {

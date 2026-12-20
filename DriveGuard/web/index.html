@@ -88,10 +88,92 @@
     let mediaStream = null;
     let cameraActive = false;
     let monitoringActive = false;
+    let calibrationPreviewActive = false;
     let monitoringPaused = false;
     let audioEnabled = true;
     let detectTimer = null;
     let eventCallback = null;
+
+    // Physics, Gravity Vector (g = 9.80665 m/s^2) & Vehicle Kinematics State
+    const G0 = 9.80665;
+    let vehicleSpeedKmh = 0;
+    let gravX = 0;
+    let gravY = G0;
+    let gravZ = 0;
+    let phoneGravityRollDeg = 0;
+    let dynamicGForce = 0.0;
+    let peakGForceWindow = 1.0;
+    let hasGravitySensor = false;
+    let handTiltJerkSinceMs = null;
+    let offRoadGazeSinceMs = null;
+    let downwardGazeSinceMs = null;
+    let lastCrashTriggerMs = 0;
+
+    function initGravityAndMotionSensors() {
+      if (typeof window === "undefined") return;
+      if ("DeviceMotionEvent" in window) {
+        window.addEventListener("devicemotion", (ev) => {
+          const ag = ev.accelerationIncludingGravity;
+          if (!ag || typeof ag.x !== "number" || typeof ag.y !== "number") return;
+          hasGravitySensor = true;
+          const ax = ag.x || 0;
+          const ay = ag.y || 0;
+          const az = ag.z || 0;
+
+          // Low-pass filter separates Earth's constant 9.81 m/s^2 gravity vector from vehicle acceleration
+          gravX = 0.85 * gravX + 0.15 * ax;
+          gravY = 0.85 * gravY + 0.15 * ay;
+          gravZ = 0.85 * gravZ + 0.15 * az;
+
+          if (Math.hypot(gravX, gravY) > 2.0) {
+            phoneGravityRollDeg = (Math.atan2(gravX, Math.abs(gravY)) * 180.0) / Math.PI;
+          }
+
+          const linX = ax - gravX;
+          const linY = ay - gravY;
+          const linZ = az - gravZ;
+          const linMag = Math.hypot(linX, linY, linZ);
+          dynamicGForce = linMag / G0;
+          const totalG = Math.hypot(ax, ay, az) / G0;
+          if (totalG > peakGForceWindow) peakGForceWindow = totalG;
+
+          const rotRate = ev.rotationRate;
+          const angVel = rotRate
+            ? Math.hypot(rotRate.alpha || 0, rotRate.beta || 0, rotRate.gamma || 0)
+            : 0;
+
+          const now = performance.now();
+          // High-G Newtonian Impact Detection (>= 2.8 G linear dynamic shock)
+          if (monitoringActive && !monitoringPaused && dynamicGForce >= 2.8 && now - lastCrashTriggerMs > 12000) {
+            lastCrashTriggerMs = now;
+            emitToDart({
+              type: "gforce_crash",
+              gForce: Number((1.0 + dynamicGForce).toFixed(2))
+            });
+          }
+
+          // Hand-Held Phone Grab & Tilt Jerk Physics while vehicle is moving (>= 10 km/h)
+          if (monitoringActive && !monitoringPaused && vehicleSpeedKmh >= 10 && angVel > 78 && dynamicGForce > 0.16) {
+            if (!handTiltJerkSinceMs) handTiltJerkSinceMs = now;
+            if (now - handTiltJerkSinceMs >= 2000 && activeAlertMode === "none") {
+              handTiltJerkSinceMs = null;
+              activeAlertMode = "distraction_60s";
+              startLoudAlarm("distraction_60s");
+              emitToDart({
+                type: "distraction_60s",
+                reason: "phone_in_hand_gravity",
+                headTurnSec: 2.0,
+                blindMeters: Number(((vehicleSpeedKmh / 3.6) * 2.0).toFixed(1)),
+                yawDeg: Number(phoneGravityRollDeg.toFixed(1))
+              });
+            }
+          } else {
+            handTiltJerkSinceMs = null;
+          }
+        }, { passive: true });
+      }
+    }
+    initGravityAndMotionSensors();
 
     // Biometric state
     let monitoringStartedMs = 0;
@@ -434,7 +516,7 @@
     }
 
     async function runVisionTick() {
-      if (!monitoringActive || monitoringPaused || !cameraActive) return;
+      if ((!monitoringActive && !calibrationPreviewActive) || monitoringPaused || !cameraActive) return;
       if (masterVideo.readyState < 2) return;
 
       const lmModel = await ensureLandmarker();
@@ -501,22 +583,51 @@
         lm = res.faceLandmarks[bestIdx];
       }
 
-      // Measure 2D geometric eye-line roll angle
+      // Measure 2D geometric eye-line roll angle & compensate with Earth's Gravity Vector (DeviceMotion)
       const outerL = lm[33];
       const outerR = lm[263];
-      const rawEyeRollDeg = (Math.atan2(outerR.y - outerL.y, outerR.x - outerL.x) * 180.0) / Math.PI;
+      const camEyeRollDeg = (Math.atan2(outerR.y - outerL.y, outerR.x - outerL.x) * 180.0) / Math.PI;
+      const rawEyeRollDeg = hasGravitySensor ? (camEyeRollDeg - phoneGravityRollDeg) : camEyeRollDeg;
       const eyeMidX = (outerL.x + outerR.x) * 0.5;
       const eyeMidY = (outerL.y + outerR.y) * 0.5;
 
-      // HEAD TILT EYE-FOCUS RULE:
-      // If head is tilted >= 18 deg, counter-rotate around the exact eye midpoint so eyelid closure
+      // If running Face Calibration Preview (Step 2/3), emit live face lock & personal EAR baseline without alarms
+      if (calibrationPreviewActive && !monitoringActive) {
+        const earCal = (calcEar(lm, LEFT_EYE) + calcEar(lm, RIGHT_EYE)) * 0.5;
+        if (earCal > 0.18 && earCal < 0.45) {
+          openEyeBaselineEar = openEyeBaselineEar * 0.92 + earCal * 0.08;
+        }
+        if (now - lastEmitMs >= 160) {
+          lastEmitMs = now;
+          emitToDart({
+            type: "telemetry",
+            faceDetected: true,
+            ear: Number(earCal.toFixed(2)),
+            eyeClosedSec: 0,
+            noBlinkSec: 0,
+            rollDeg: Number(rawEyeRollDeg.toFixed(1)),
+            gravityRollDeg: Number(phoneGravityRollDeg.toFixed(1)),
+            gForce: Number((1.0 + dynamicGForce).toFixed(2)),
+            yawDeg: 0,
+            pitchDeg: 0,
+            headPose: "Face Aligned",
+            eyeLabel: earCal >= 0.19 ? "Open" : "Blink",
+            isNight: cabin.isNight,
+            lux: cabin.lux
+          });
+        }
+        return;
+      }
+
+      // HEAD TILT EYE-FOCUS RULE (Gravity-Compensated):
+      // If head is tilted >= 18 deg relative to gravity/camera, counter-rotate around eye midpoint so eyelid closure
       // is focused & measured upright — NEVER trigger an alarm just for tilting head!
       let activeRes = res;
       let activeLm = lm;
       const isHeadTilted = Math.abs(rawEyeRollDeg) >= 18.0;
-      if (isHeadTilted) {
+      if (Math.abs(camEyeRollDeg) >= 18.0) {
         try {
-          const alignedCanvas = rotateAroundEyesCanvas(-rawEyeRollDeg, eyeMidX, eyeMidY);
+          const alignedCanvas = rotateAroundEyesCanvas(-camEyeRollDeg, eyeMidX, eyeMidY);
           const deskewed = lmModel.detectForVideo(alignedCanvas, performance.now());
           if (deskewed && deskewed.faceLandmarks && deskewed.faceLandmarks.length > 0) {
             activeRes = deskewed;
@@ -586,28 +697,65 @@
 
       const inWarmup = now - monitoringStartedMs < 2400;
 
-      // Backward head-turn check (|yaw| >= 62 deg)
+      // SPEED-COUPLED STOPPING-SIGHT-DISTANCE (SSD) & GRAVITY KINEMATICS DISTRACTION RULE:
+      // d = v * t -> At highway speed (e.g. 72 km/h = 20 m/s), 2.3s off-road = 46 meters blind!
+      // When parked/stationary (< 5 km/h), allows up to 60s talking backward without annoying false alarms.
+      const speedMs = Math.max(0, vehicleSpeedKmh) / 3.6;
+      const isVehicleMoving = vehicleSpeedKmh >= 5;
+      const maxSafeOffRoadSec = isVehicleMoving
+        ? Math.max(2.2, Math.min(5.2, 45.0 / Math.max(speedMs, 1.4)))
+        : 60.0;
+
       const isTurnedBackward = Math.abs(yawDeg) >= 62.0;
+      const isOffRoadYaw = isVehicleMoving ? Math.abs(yawDeg) >= 34.0 : isTurnedBackward;
+      const isDownwardPhoneGaze = pitchDeg <= -18.0 && smoothBlink < 0.36;
+
       let headTurnSec = 0;
-      if (isTurnedBackward) {
-        if (!headTurnSinceMs) headTurnSinceMs = now;
-        headTurnSec = (now - headTurnSinceMs) / 1000.0;
-        closedSinceMs = null; // Suppress false eye-closed alarm when turned back!
-        if (!inWarmup && headTurnSec >= 60.0 && activeAlertMode !== "distraction_60s") {
+      if (isOffRoadYaw) {
+        if (!offRoadGazeSinceMs) offRoadGazeSinceMs = now;
+        headTurnSec = (now - offRoadGazeSinceMs) / 1000.0;
+        if (isTurnedBackward) {
+          closedSinceMs = null; // Suppress false eye-closed sleep alarm when turned backward!
+        }
+        if (!inWarmup && headTurnSec >= maxSafeOffRoadSec && activeAlertMode !== "distraction_60s") {
           activeAlertMode = "distraction_60s";
           startLoudAlarm("distraction_60s");
           emitToDart({
             type: "distraction_60s",
+            reason: isTurnedBackward ? "turned_backward" : "speed_coupled_off_road_yaw",
             headTurnSec: Number(headTurnSec.toFixed(1)),
+            blindMeters: Number((speedMs * headTurnSec).toFixed(1)),
             yawDeg: Number(yawDeg.toFixed(1))
           });
         }
       } else {
-        headTurnSinceMs = null;
-        if (activeAlertMode === "distraction_60s") {
-          triggerAwakeRecovery("turned_forward");
-          return;
+        offRoadGazeSinceMs = null;
+      }
+
+      // Downward Lap / Mobile-Screen Gaze Distraction (eyes open, head pitched down <= -18 deg)
+      let downGazeSec = 0;
+      const maxDownGazeSec = isVehicleMoving ? Math.max(2.5, maxSafeOffRoadSec) : 12.0;
+      if (isDownwardPhoneGaze && !isOffRoadYaw) {
+        if (!downwardGazeSinceMs) downwardGazeSinceMs = now;
+        downGazeSec = (now - downwardGazeSinceMs) / 1000.0;
+        if (!inWarmup && downGazeSec >= maxDownGazeSec && activeAlertMode !== "distraction_60s") {
+          activeAlertMode = "distraction_60s";
+          startLoudAlarm("distraction_60s");
+          emitToDart({
+            type: "distraction_60s",
+            reason: "downward_phone_gaze",
+            headTurnSec: Number(downGazeSec.toFixed(1)),
+            blindMeters: Number((speedMs * downGazeSec).toFixed(1)),
+            yawDeg: Number(pitchDeg.toFixed(1))
+          });
         }
+      } else {
+        downwardGazeSinceMs = null;
+      }
+
+      if (!isOffRoadYaw && !isDownwardPhoneGaze && activeAlertMode === "distraction_60s") {
+        triggerAwakeRecovery("turned_forward");
+        return;
       }
 
       // Multi-signal closed-eye sleep confirmation (resistant to glasses & smiling cheek squint)
@@ -673,6 +821,10 @@
       let headPoseText = "Facing Road";
       if (isTurnedBackward) {
         headPoseText = "Turned Back (" + Math.round(headTurnSec) + "s)";
+      } else if (isOffRoadYaw) {
+        headPoseText = "Off-Road (" + headTurnSec.toFixed(1) + "s)";
+      } else if (isDownwardPhoneGaze && downGazeSec >= 0.8) {
+        headPoseText = "Looking Down (" + downGazeSec.toFixed(1) + "s)";
       } else if (isHeadTilted) {
         headPoseText = "Tilted • Eyes Focused";
       } else if (pitchDeg <= -14) {
@@ -686,8 +838,10 @@
         eyeLabel = "No Blink (" + Math.round(noBlinkSec) + "s)";
       }
 
-      if (now - lastEmitMs >= 320) {
+      if (now - lastEmitMs >= 300) {
         lastEmitMs = now;
+        const gReport = Number(Math.max(1.0, peakGForceWindow, 1.0 + dynamicGForce).toFixed(2));
+        peakGForceWindow = 1.0;
         emitToDart({
           type: "telemetry",
           faceDetected: true,
@@ -695,6 +849,9 @@
           eyeClosedSec: Number(eyeClosedSec.toFixed(2)),
           noBlinkSec: Number(noBlinkSec.toFixed(1)),
           rollDeg: Number(rawEyeRollDeg.toFixed(1)),
+          gravityRollDeg: Number(phoneGravityRollDeg.toFixed(1)),
+          gForce: gReport,
+          hasGravitySensor,
           yawDeg: Number(yawDeg.toFixed(1)),
           pitchDeg: Number(pitchDeg.toFixed(1)),
           headTurnSec: Number(headTurnSec.toFixed(1)),
@@ -787,15 +944,47 @@
           { enableHighAccuracy: true, timeout: 8000 }
         );
       },
+      async startFaceCalibration() {
+        const ok = await startCameraStream();
+        calibrationPreviewActive = true;
+        if (!detectTimer) {
+          detectTimer = setInterval(runVisionTick, 110);
+        }
+        return ok;
+      },
+      stopFaceCalibration() {
+        calibrationPreviewActive = false;
+        if (!monitoringActive) {
+          if (detectTimer) {
+            clearInterval(detectTimer);
+            detectTimer = null;
+          }
+          stopCameraStream();
+        }
+      },
+      setVehicleSpeed(kmh) {
+        vehicleSpeedKmh = Number(kmh) || 0;
+      },
+      saveLocalValue(key, val) {
+        try { window.localStorage.setItem("dg_" + key, String(val)); } catch (_) {}
+      },
+      getLocalValue(key) {
+        try { return window.localStorage.getItem("dg_" + key) || ""; } catch (_) { return ""; }
+      },
+      removeLocalValue(key) {
+        try { window.localStorage.removeItem("dg_" + key); } catch (_) {}
+      },
       async startDrivingMonitor() {
         ensureAudioCtx();
+        calibrationPreviewActive = false;
         const ok = await startCameraStream();
         monitoringActive = true;
         monitoringPaused = false;
         monitoringStartedMs = performance.now();
         lastHealthyBlinkMs = performance.now();
         closedSinceMs = null;
-        headTurnSinceMs = null;
+        offRoadGazeSinceMs = null;
+        downwardGazeSinceMs = null;
         activeAlertMode = "none";
         if (detectTimer) clearInterval(detectTimer);
         detectTimer = setInterval(runVisionTick, 95); // ~10.5 FPS ultra-low battery mode

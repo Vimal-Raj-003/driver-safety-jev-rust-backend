@@ -10,6 +10,12 @@ extension type _DriveGuardVisionJS._(JSObject _) implements JSObject {
   external void registerCallback(JSFunction cb);
   external void attachPreviewElement(JSObject container);
   external JSPromise<JSBoolean> requestCameraAccess();
+  external JSPromise<JSBoolean> startFaceCalibration();
+  external void stopFaceCalibration();
+  external void setVehicleSpeed(int kmh);
+  external void saveLocalValue(String key, String val);
+  external String getLocalValue(String key);
+  external void removeLocalValue(String key);
   external void requestLocationAccess();
   external JSPromise<JSBoolean> startDrivingMonitor();
   external void setPaused(bool paused);
@@ -94,6 +100,37 @@ class VisionBridge {
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<bool> startFaceCalibration() async {
+    final v = _dgVision;
+    if (v == null) return false;
+    try {
+      final res = await v.startFaceCalibration().toDart;
+      return res.toDart;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static void stopFaceCalibration() {
+    _dgVision?.stopFaceCalibration();
+  }
+
+  static void setVehicleSpeed(int kmh) {
+    _dgVision?.setVehicleSpeed(kmh);
+  }
+
+  static void saveLocalValue(String key, String value) {
+    _dgVision?.saveLocalValue(key, value);
+  }
+
+  static String getLocalValue(String key) {
+    return _dgVision?.getLocalValue(key) ?? '';
+  }
+
+  static void removeLocalValue(String key) {
+    _dgVision?.removeLocalValue(key);
   }
 
   static void requestLocationAccess() {

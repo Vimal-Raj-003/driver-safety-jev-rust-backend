@@ -387,10 +387,10 @@ class DistractionAlertScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Your head remained turned away from the forward lane for over 1 minute. Face forward to continue safely.',
+                Text(
+                  appState.activeDistractionSubtitle,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: Colors.white70,
                     fontSize: 13.5,
                     height: 1.4,

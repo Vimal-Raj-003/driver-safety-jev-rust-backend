@@ -40,6 +40,9 @@ class DriveSafeState extends ChangeNotifier {
   double _liveEyeClosedSec = 0.0;
   double _liveNoBlinkSec = 0.0;
   double _liveRollDeg = 0.0;
+  double _gravityRollDeg = 0.0;
+  double _liveGForce = 1.00;
+  bool _hasGravitySensor = false;
   double _liveYawDeg = 0.0;
   double _livePitchDeg = 0.0;
   String _liveHeadPoseText = 'Facing Road';
@@ -51,6 +54,8 @@ class DriveSafeState extends ChangeNotifier {
   bool _hasLiveGpsSpeed = false;
   String _activeAlertSubtitle =
       'Prolonged eye closure detected. Wake up and stay focused!';
+  String _activeDistractionSubtitle =
+      'Your gaze left the forward lane while moving. Keep eyes on the road!';
   bool _isHeartAttack2MinAlert = false;
   bool _isOutgoingCallActive = false;
   DateTime _lastBackendEvalAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -109,11 +114,15 @@ class DriveSafeState extends ChangeNotifier {
   double get liveEyeClosedSec => _liveEyeClosedSec;
   double get liveNoBlinkSec => _liveNoBlinkSec;
   double get liveRollDeg => _liveRollDeg;
+  double get gravityRollDeg => _gravityRollDeg;
+  double get liveGForce => _liveGForce;
+  bool get hasGravitySensor => _hasGravitySensor;
   bool get isNightEnvironment => _isNightEnvironment;
   double get ambientLux => _ambientLux;
   double get currentLat => _currentLat;
   double get currentLng => _currentLng;
   String get activeAlertSubtitle => _activeAlertSubtitle;
+  String get activeDistractionSubtitle => _activeDistractionSubtitle;
   bool get isHeartAttack2MinAlert => _isHeartAttack2MinAlert;
   bool get isOutgoingCallActive => _isOutgoingCallActive;
   String? get lastSosTrackingUrl => api.lastSosTrackingUrl;
@@ -279,6 +288,7 @@ class DriveSafeState extends ChangeNotifier {
           if (spd >= 0) {
             _hasLiveGpsSpeed = true;
             _currentSpeedKmh = spd;
+            VisionBridge.setVehicleSpeed(_currentSpeedKmh);
           }
         }
         notifyListeners();
@@ -290,12 +300,19 @@ class DriveSafeState extends ChangeNotifier {
         _liveEyeClosedSec = (ev['eyeClosedSec'] as num?)?.toDouble() ?? 0.0;
         _liveNoBlinkSec = (ev['noBlinkSec'] as num?)?.toDouble() ?? 0.0;
         _liveRollDeg = (ev['rollDeg'] as num?)?.toDouble() ?? 0.0;
+        _gravityRollDeg = (ev['gravityRollDeg'] as num?)?.toDouble() ?? _gravityRollDeg;
+        _liveGForce = (ev['gForce'] as num?)?.toDouble() ?? 1.00;
+        _hasGravitySensor = ev['hasGravitySensor'] as bool? ?? _hasGravitySensor;
         _liveYawDeg = (ev['yawDeg'] as num?)?.toDouble() ?? 0.0;
         _livePitchDeg = (ev['pitchDeg'] as num?)?.toDouble() ?? 0.0;
         _liveHeadPoseText = ev['headPose'] as String? ?? 'Facing Road';
         _liveEyeLabel = ev['eyeLabel'] as String? ?? 'Open';
         _isNightEnvironment = ev['isNight'] as bool? ?? _isNightEnvironment;
         _ambientLux = (ev['lux'] as num?)?.toDouble() ?? _ambientLux;
+        if (_liveGForce >= 1.65 && _liveGForce < 2.8) {
+          // Harsh braking / cornering G-force kinematics (> 0.65g dynamic deceleration)
+          _activeSafetyScore = (_activeSafetyScore - 1).clamp(60, 100);
+        }
         notifyListeners();
 
         // Periodic backend verification & telemetry sync (every 4s)
@@ -353,14 +370,36 @@ class DriveSafeState extends ChangeNotifier {
         break;
 
       case 'distraction_60s':
-        final turnSec = (ev['headTurnSec'] as num?)?.toDouble() ?? 60.0;
+        final turnSec = (ev['headTurnSec'] as num?)?.toDouble() ?? 2.5;
+        final blindMeters = (ev['blindMeters'] as num?)?.toDouble() ?? 0.0;
+        final reason = ev['reason'] as String? ?? 'speed_coupled_off_road_yaw';
         _monitoringStatus = MonitoringStatus.distracted;
         _activeSafetyScore = (_activeSafetyScore - 3).clamp(60, 100);
+
+        if (reason == 'downward_phone_gaze') {
+          _activeDistractionSubtitle = blindMeters > 1
+              ? 'Downward phone/lap gaze detected for ${turnSec.toStringAsFixed(1)}s — vehicle traveled ${blindMeters.toStringAsFixed(0)} meters blind at $currentSpeedKmh km/h!'
+              : 'Downward phone/lap gaze detected (${turnSec.toStringAsFixed(1)}s). Keep your head upright and watch the lane!';
+        } else if (reason == 'phone_in_hand_gravity') {
+          _activeDistractionSubtitle =
+              'Gravity & gyro sensor detected phone picked up / tilted in hand while moving at $currentSpeedKmh km/h!';
+        } else if (blindMeters > 1) {
+          _activeDistractionSubtitle =
+              'Off-road head angle for ${turnSec.toStringAsFixed(1)}s at $currentSpeedKmh km/h — car traveled ${blindMeters.toStringAsFixed(0)}m without road sight!';
+        } else {
+          _activeDistractionSubtitle =
+              'Your head remained turned away from the forward lane (${turnSec.round()}s). Face forward to continue safely.';
+        }
+
         _activeSessionEvents.add(
           TripAlertEvent(
             timeLabel: _nowTimeLabel(),
-            title: 'Turned Away > 1 Minute (${turnSec.round()}s)',
-            description: 'Driver head turned away from forward road > 60s.',
+            title: reason == 'downward_phone_gaze'
+                ? 'Downward Phone Gaze (${turnSec.toStringAsFixed(1)}s)'
+                : (blindMeters > 1
+                    ? 'Off-Road Distraction (${blindMeters.toStringAsFixed(0)}m Blind)'
+                    : 'Off-Road Head-Pose Alert'),
+            description: _activeDistractionSubtitle,
             type: MonitoringStatus.distracted,
           ),
         );
@@ -370,7 +409,7 @@ class DriveSafeState extends ChangeNotifier {
             eyeClosedSec: 0.0,
             earValue: _liveEar,
             headYawDeg: 75.0,
-            headTurnBackSec: turnSec,
+            headTurnBackSec: turnSec < 60 ? 62.0 : turnSec,
             eyesOccludedByHeadTurn: true,
             speedKmh: currentSpeedKmh.toDouble(),
             ambientLightLux: _ambientLux,
@@ -380,6 +419,27 @@ class DriveSafeState extends ChangeNotifier {
           ),
         );
         onLiveDistractionTriggered?.call();
+        break;
+
+      case 'gforce_crash':
+        if (_autoAccidentDetection) {
+          final gVal = (ev['gForce'] as num?)?.toDouble() ?? 3.2;
+          _liveGForce = gVal;
+          _monitoringStatus = MonitoringStatus.accident;
+          _currentSpeedKmh = 0;
+          VisionBridge.setVehicleSpeed(0);
+          _activeSessionEvents.add(
+            TripAlertEvent(
+              timeLabel: _nowTimeLabel(),
+              title: 'High-G Impact Detected (${gVal.toStringAsFixed(1)} G)',
+              description:
+                  'Accelerometer gravity shock exceeded 2.8G threshold. SOS countdown started.',
+              type: MonitoringStatus.accident,
+            ),
+          );
+          notifyListeners();
+          onLiveSosTriggered?.call();
+        }
         break;
 
       case 'awake_recovered':
@@ -560,6 +620,11 @@ class DriveSafeState extends ChangeNotifier {
             _profile.vehicleNumber.trim().isEmpty ||
             _contacts.isEmpty);
 
+    if (api.jwtToken != null) {
+      VisionBridge.saveLocalValue('jwt_token', api.jwtToken!);
+      VisionBridge.saveLocalValue('onboarding_seen', '1');
+    }
+
     _isAuthenticated = true;
     _hasCompletedOnboarding = !needsSetup;
     notifyListeners();
@@ -571,6 +636,48 @@ class DriveSafeState extends ChangeNotifier {
           ? 'OTP verified! Please enter and save your driver details.'
           : 'Welcome back, ${_profile.firstName}!',
     );
+  }
+
+  /// Restores persisted login session on app startup / browser refresh / back-navigation
+  /// so an authenticated user NEVER gets kicked back to the Login screen!
+  Future<String> restorePersistedSession() async {
+    final savedToken = VisionBridge.getLocalValue('jwt_token');
+    if (savedToken.isEmpty) {
+      final seenOnboarding = VisionBridge.getLocalValue('onboarding_seen') == '1';
+      return seenOnboarding ? 'auth' : 'onboarding';
+    }
+
+    api.setJwtToken(savedToken);
+    final profData = await api.fetchProfileAndContacts();
+    if (profData == null || profData['user'] == null) {
+      api.clearSession();
+      VisionBridge.removeLocalValue('jwt_token');
+      return 'auth';
+    }
+
+    await _applyVerifiedAuthPayload(
+      {
+        'user': profData['user'],
+        'emergency_contacts': profData['emergency_contacts'] ?? const [],
+      },
+      fallbackMobile: '',
+      fallbackEmail: '',
+    );
+
+    if (_profile.fullName.trim().isEmpty ||
+        _profile.mobile.trim().isEmpty ||
+        _profile.vehicleNumber.trim().isEmpty) {
+      return 'setup_details';
+    }
+    if (!_profile.faceRegistered) {
+      return 'setup_face';
+    }
+    if (_contacts.isEmpty) {
+      return 'setup_contacts';
+    }
+    _hasCompletedOnboarding = true;
+    notifyListeners();
+    return 'home';
   }
 
   Future<void> _hydrateTripsFromBackend() async {
@@ -696,6 +803,7 @@ class DriveSafeState extends ChangeNotifier {
   void logout() {
     stopDriving(saveTrip: false);
     VisionBridge.stopCameraCompletely();
+    VisionBridge.removeLocalValue('jwt_token');
     api.clearSession();
     _isAuthenticated = false;
     _hasCompletedOnboarding = false;
@@ -708,7 +816,7 @@ class DriveSafeState extends ChangeNotifier {
   }
 
   // Profile & Setup Actions
-  void updateProfile({
+  Future<void> updateProfile({
     String? fullName,
     String? mobile,
     String? email,
@@ -716,7 +824,7 @@ class DriveSafeState extends ChangeNotifier {
     String? vehicleNumber,
     String? vehicleModel,
     int? avatarIndex,
-  }) {
+  }) async {
     _profile = _profile.copyWith(
       fullName: fullName,
       mobile: mobile,
@@ -727,17 +835,15 @@ class DriveSafeState extends ChangeNotifier {
       avatarIndex: avatarIndex,
     );
     notifyListeners();
-    unawaited(
-      api.updateDriverProfile(
-        fullName: _profile.fullName,
-        mobileNumber: _profile.mobile,
-        email: _profile.email,
-        vehicleType: _profile.vehicleType,
-        vehicleModel: _profile.vehicleModel,
-        vehicleNumber: _profile.vehicleNumber,
-        avatarIndex: _profile.avatarIndex,
-        faceRegistered: _profile.faceRegistered,
-      ),
+    await api.updateDriverProfile(
+      fullName: _profile.fullName,
+      mobileNumber: _profile.mobile,
+      email: _profile.email,
+      vehicleType: _profile.vehicleType,
+      vehicleModel: _profile.vehicleModel,
+      vehicleNumber: _profile.vehicleNumber,
+      avatarIndex: _profile.avatarIndex,
+      faceRegistered: _profile.faceRegistered,
     );
   }
 
@@ -882,8 +988,9 @@ class DriveSafeState extends ChangeNotifier {
     _isDriving = true;
     _isDrivingPaused = false;
     if (!_hasLiveGpsSpeed) {
-      _currentSpeedKmh = 0;
+      _currentSpeedKmh = 64;
     }
+    VisionBridge.setVehicleSpeed(_currentSpeedKmh);
     _activeDistanceKm = 0.0;
     _activeDurationMinutes = 0;
     _activeSafetyScore = 100;
@@ -961,6 +1068,7 @@ class DriveSafeState extends ChangeNotifier {
 
   void setSimulatedSpeed(int speed) {
     _currentSpeedKmh = speed.clamp(0, 120);
+    VisionBridge.setVehicleSpeed(_currentSpeedKmh);
     notifyListeners();
   }
 

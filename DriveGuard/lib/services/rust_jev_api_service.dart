@@ -28,6 +28,10 @@ class RustJevApiService {
   final List<Map<String, dynamic>> _offlineBlackBoxQueue = [];
 
   bool get isAuthenticatedOnBackend => _jwtToken != null;
+  String? get jwtToken => _jwtToken;
+  void setJwtToken(String? token) {
+    _jwtToken = (token != null && token.trim().isNotEmpty) ? token.trim() : null;
+  }
   int get queuedOfflineEventsCount => _offlineBlackBoxQueue.length;
 
   Map<String, String> get _headers => {

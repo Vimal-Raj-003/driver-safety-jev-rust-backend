@@ -64,11 +64,62 @@ class _DriveSafeRootAppState extends State<DriveSafeRootApp> {
     });
   }
 
+  Future<void> _handleSplashFinished() async {
+    final target = await _appState.restorePersistedSession();
+    if (!mounted) return;
+    switch (target) {
+      case 'home':
+        _goToStage(RootFlowStage.homeShell);
+        break;
+      case 'setup_contacts':
+        _goToStage(RootFlowStage.setupEmergencyContacts);
+        break;
+      case 'setup_face':
+        _goToStage(RootFlowStage.setupFaceRegistration);
+        break;
+      case 'setup_details':
+        _goToStage(RootFlowStage.setupUserDetails);
+        break;
+      case 'auth':
+        _goToStage(RootFlowStage.auth);
+        break;
+      default:
+        _goToStage(RootFlowStage.onboarding);
+    }
+  }
+
+  void _handleHardwareOrBrowserBack() {
+    final nav = _phoneNavKey.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    // Step-by-step logical back routing — NEVER drops an authenticated user onto the Login page!
+    switch (_stage) {
+      case RootFlowStage.forgotPassword:
+        _goToStage(RootFlowStage.auth);
+        break;
+      case RootFlowStage.setupEmergencyContacts:
+        _goToStage(RootFlowStage.setupFaceRegistration);
+        break;
+      case RootFlowStage.setupFaceRegistration:
+        _goToStage(RootFlowStage.setupUserDetails);
+        break;
+      case RootFlowStage.setupUserDetails:
+      case RootFlowStage.homeShell:
+      case RootFlowStage.auth:
+      case RootFlowStage.onboarding:
+      case RootFlowStage.splash:
+        // Stay safely on current root stage (user must tap Log Out to leave authenticated session)
+        break;
+    }
+  }
+
   Widget _buildActiveRootStage() {
     switch (_stage) {
       case RootFlowStage.splash:
         return SplashScreen(
-          onFinished: () => _goToStage(RootFlowStage.onboarding),
+          onFinished: _handleSplashFinished,
         );
       case RootFlowStage.onboarding:
         return AiOnboardingScreen(
@@ -86,9 +137,14 @@ class _DriveSafeRootAppState extends State<DriveSafeRootApp> {
           onBack: () => _goToStage(RootFlowStage.auth),
         );
       case RootFlowStage.setupUserDetails:
+        // Once logged in via OTP, Step 1/3 does NOT expose a Back arrow to Login!
         return UserDetailsSetupScreen(
           appState: _appState,
-          onBack: () => _goToStage(RootFlowStage.auth),
+          onBack: null,
+          onSwitchAccount: () {
+            _appState.logout();
+            _goToStage(RootFlowStage.auth);
+          },
           onNext: () => _goToStage(RootFlowStage.setupFaceRegistration),
         );
       case RootFlowStage.setupFaceRegistration:
@@ -123,10 +179,18 @@ class _DriveSafeRootAppState extends State<DriveSafeRootApp> {
           final isWideDesktop = constraints.maxWidth > 540;
           final showChecklistPanel = constraints.maxWidth > 940;
 
-          final phoneApp = Navigator(
-            key: _phoneNavKey,
-            onGenerateRoute: (_) => MaterialPageRoute<void>(
-              builder: (_) => _buildActiveRootStage(),
+          final phoneApp = PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) {
+                _handleHardwareOrBrowserBack();
+              }
+            },
+            child: Navigator(
+              key: _phoneNavKey,
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => _buildActiveRootStage(),
+              ),
             ),
           );
 

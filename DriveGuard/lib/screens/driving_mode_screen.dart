@@ -482,7 +482,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text(
-                                    'Eye Alertness & Blink Telemetry',
+                                    'Eye & Gravity Kinematics',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
@@ -490,7 +490,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                                     ),
                                   ),
                                   Text(
-                                    'EAR: ${s.liveEar.toStringAsFixed(2)} • ${s.isNightEnvironment ? "Night Mode" : "Day Mode"}',
+                                    'EAR: ${s.liveEar.toStringAsFixed(2)} • ${s.liveGForce.toStringAsFixed(2)}G • ${s.isNightEnvironment ? "Night" : "Day"}',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,

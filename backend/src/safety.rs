@@ -98,15 +98,13 @@ pub fn evaluate_safety(
     let speed_limit_kmh = if is_night_strict { 80.0 } else { 100.0 };
     let is_overspeed = speed_kmh > speed_limit_kmh;
 
-    let mut eye_closure_alarm_sec = if is_night_strict { 1.2 } else { 2.0 };
+    // 1.0-second instant drowsy eye-closure rule (0.85s at Night for extra safety; normal <0.35s blinks ignored)
+    let mut eye_closure_alarm_sec = if is_night_strict { 0.85 } else { 1.0 };
     if is_peak_microsleep_window {
-        eye_closure_alarm_sec = 1.0;
-    }
-    if speed_kmh >= 75.0 && eye_closure_alarm_sec > 1.2 {
-        eye_closure_alarm_sec = 1.5;
+        eye_closure_alarm_sec = 0.80;
     }
 
-    let sos_countdown_sec = if is_night_strict { 8 } else { 12 };
+    let sos_countdown_sec = if is_night_strict { 8 } else { 10 };
     let watchdog_timeout_sec = if is_night_strict { 120 } else { 300 };
 
     let hud_advisory = if is_overspeed && is_night_strict {

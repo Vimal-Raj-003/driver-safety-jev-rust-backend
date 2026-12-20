@@ -1,4 +1,4 @@
-use crate::handlers::{dashboard, jev, mobile_preview, sos, trip, user};
+use crate::handlers::{dashboard, jev, mobile_preview, sos, trip, user, voice};
 use crate::safety::evaluate_safety;
 use crate::AppState;
 use axum::{
@@ -101,6 +101,8 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             "/api/jev/:alert_id/escalate-sos",
             post(jev::escalate_unresponsive_to_family_sos),
         )
+        // Hands-Free Whisper / Speech Voice Command Engine
+        .route("/api/voice/command", post(voice::process_voice_command))
         // Travel, Speed, Night/Morning Vision & Live Telemetry
         .route("/api/trips/start", post(trip::start_trip))
         .route("/api/trips/:id/telemetry", post(trip::update_telemetry))

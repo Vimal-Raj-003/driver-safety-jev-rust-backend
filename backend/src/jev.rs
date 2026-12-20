@@ -193,9 +193,9 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         fatigue_score += 65.0;
     }
 
-    if is_eye_narrow && input.eye_closed_sec >= 2.0 {
+    if is_eye_narrow && input.eye_closed_sec >= 1.0 {
         matched_rules.push(format!(
-            "CRITICAL_2_TO_3_SEC_SLEEP_CONFIRMED ({:.2}s)",
+            "CRITICAL_1_SEC_SLEEP_CONFIRMED ({:.2}s)",
             input.eye_closed_sec
         ));
         fatigue_score += 20.0;
@@ -232,10 +232,10 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
             calculated_fatigue_score: final_fatigue.max(85),
             beep_alarm: BeepAlarmInstruction {
                 trigger_beep_alarm: true,
-                alarm_sound_pattern: "high_priority_2sec_rapid_beep_siren".to_string(),
+                alarm_sound_pattern: "be_alert_voice_and_rapid_beep".to_string(),
                 beep_duration_sec: 2,
                 vibration_enabled: true,
-                screen_wake_prompt: "WAKE UP! Press OFF and open eyes to confirm you are awake!".to_string(),
+                screen_wake_prompt: "Be Alert! Wake up and watch the road!".to_string(),
                 escalate_to_sos_after_sec: safety.sos_countdown_sec,
             },
             explanation: format!(

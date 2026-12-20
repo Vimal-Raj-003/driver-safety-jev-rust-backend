@@ -9,6 +9,7 @@ RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && r
 COPY assets ./assets
 COPY migrations ./migrations
 COPY src ./src
+ENV CARGO_PROFILE_RELEASE_STRIP=symbols
 RUN touch src/main.rs && cargo build --release
 
 FROM debian:bookworm-slim

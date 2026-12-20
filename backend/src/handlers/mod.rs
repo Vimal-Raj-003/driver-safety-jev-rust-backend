@@ -4,3 +4,4 @@ pub mod mobile_preview;
 pub mod sos;
 pub mod trip;
 pub mod user;
+pub mod voice;

@@ -1,81 +1,15 @@
-import 'dart:async';
-import 'package:flutter/services.dart';
+﻿import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
-import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
-
-/// Live InputFormatter that forces every letter in Vehicle Registration Number to UPPERCASE
-/// as the user types (e.g. `tn09dk4582` -> `TN09DK4582` / `TN 09 DK 4582`), disallowing lowercase & invalid symbols.
-class _UpperCaseIndianRtoFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final cleaned = newValue.text
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z0-9 ]'), '')
-        .replaceAll(RegExp(r'\s+'), ' ');
-    return TextEditingValue(
-      text: cleaned,
-      selection: TextSelection.collapsed(offset: cleaned.length),
-    );
-  }
-}
-
-/// Validates an authentic Indian RTO or Bharat (BH) Series Vehicle Registration Number.
-/// Returns `null` if valid, or a clear user-facing error message if invalid.
-String? _validateIndianVehicleRegistration(String? raw) {
-  final compact = (raw ?? '').toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-  if (compact.isEmpty) {
-    return 'Enter vehicle registration number (e.g. TN 09 AB 1234)';
-  }
-  const validStates = <String>{
-    'AN', 'AP', 'AR', 'AS', 'BR', 'CG', 'CH', 'DD', 'DL', 'DN', 'GA', 'GJ',
-    'HP', 'HR', 'JH', 'JK', 'KA', 'KL', 'LA', 'LD', 'MH', 'ML', 'MN', 'MP',
-    'MZ', 'NL', 'OD', 'OR', 'PB', 'PY', 'RJ', 'SK', 'TN', 'TR', 'TS', 'TG',
-    'UK', 'UP', 'WB',
-  };
-
-  // Bharat Series: 24 BH 1234 AA
-  final bhMatch = RegExp(r'^(\d{2})BH(\d{4})([A-Z]{1,2})$').firstMatch(compact);
-  if (bhMatch != null) {
-    if (bhMatch.group(2) == '0000') {
-      return 'Registration digits cannot be 0000';
-    }
-    return null;
-  }
-
-  // Official State RTO Format: [STATE 2A][RTO 1-2D][SERIES 1-3A][NUM 4D]
-  final rtoMatch =
-      RegExp(r'^([A-Z]{2})(\d{1,2})([A-Z]{1,3})(\d{4})$').firstMatch(compact);
-  if (rtoMatch == null) {
-    return 'Invalid Registration No.! Use CAPS RTO format (e.g. TN 09 AB 1234)';
-  }
-  final state = rtoMatch.group(1)!;
-  final district = int.tryParse(rtoMatch.group(2)!) ?? 0;
-  final num4 = rtoMatch.group(4)!;
-  if (!validStates.contains(state)) {
-    return '"$state" is not a valid Indian State RTO code (e.g. TN, KA, KL, DL)';
-  }
-  if (district <= 0) {
-    return 'District RTO code cannot be 00 (e.g. TN 09 AB 1234)';
-  }
-  if (num4 == '0000') {
-    return 'Last 4 digits must be between 0001 and 9999';
-  }
-  return null;
-}
 
 /// 04 - User Details & Vehicle Setup Screen
 class UserDetailsSetupScreen extends StatefulWidget {
   final DriveSafeState appState;
   final VoidCallback onNext;
   final VoidCallback? onBack;
-  final VoidCallback? onSwitchAccount;
   final bool isEditMode;
 
   const UserDetailsSetupScreen({
@@ -83,7 +17,6 @@ class UserDetailsSetupScreen extends StatefulWidget {
     required this.appState,
     required this.onNext,
     this.onBack,
-    this.onSwitchAccount,
     this.isEditMode = false,
   });
 
@@ -96,20 +29,76 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _mobileCtrl;
   late final TextEditingController _emailCtrl;
-  late final TextEditingController _passwordCtrl;
   late final TextEditingController _regCtrl;
   late final TextEditingController _modelCtrl;
   late String _vehicleType;
   late int _avatarIndex;
-  bool _obscurePw = true;
 
-  static const _vehicleTypes = [
-    'Electric Sedan',
-    'SUV / Crossover',
-    'Hatchback',
-    'Commercial Cab',
-    'Heavy Fleet Truck',
+  static const _tnVehicleCatalog = [
+    (
+      type: 'Electric Sedan',
+      models: 'Hyundai Ioniq 5, Tata Tigor.ev, BYD Seal',
+      icon: Icons.electric_car_rounded,
+    ),
+    (
+      type: 'Electric SUV (EV)',
+      models: 'Tata Nexon.ev, Punch.ev, MG Windsor EV, MG ZS EV, XUV400',
+      icon: Icons.ev_station_rounded,
+    ),
+    (
+      type: 'Hatchback',
+      models: 'Maruti Swift, Baleno, Alto K10, Hyundai i20, Tata Altroz',
+      icon: Icons.directions_car_rounded,
+    ),
+    (
+      type: 'Compact Sedan',
+      models: 'Maruti Dzire, Honda Amaze, Hyundai Aura',
+      icon: Icons.directions_car_filled_rounded,
+    ),
+    (
+      type: 'Mid-Size Sedan',
+      models: 'Honda City, Hyundai Verna, VW Virtus, Skoda Slavia',
+      icon: Icons.time_to_leave_rounded,
+    ),
+    (
+      type: 'Sub-Compact SUV',
+      models: 'Tata Punch, Tata Nexon, Maruti Brezza, Hyundai Venue, Kia Sonet',
+      icon: Icons.airport_shuttle_rounded,
+    ),
+    (
+      type: 'SUV / Crossover',
+      models: 'Hyundai Creta, Kia Seltos, Grand Vitara, Scorpio-N, XUV700, Thar',
+      icon: Icons.terrain_rounded,
+    ),
+    (
+      type: 'MUV / MPV (7-Seater)',
+      models: 'Toyota Innova Crysta / Hycross, Maruti Ertiga, Kia Carens, XL6',
+      icon: Icons.family_restroom_rounded,
+    ),
+    (
+      type: 'Commercial Cab / Taxi',
+      models: 'Dzire Tour, Toyota Etios, Ertiga Tour',
+      icon: Icons.local_taxi_rounded,
+    ),
+    (
+      type: 'Tourist Van / Traveller',
+      models: 'Force Traveller, Tata Winger',
+      icon: Icons.airport_shuttle_outlined,
+    ),
+    (
+      type: 'Pickup / Light Commercial',
+      models: 'Mahindra Bolero Camper, Tata Ace, Ashok Leyland Dost',
+      icon: Icons.local_shipping_outlined,
+    ),
+    (
+      type: 'Heavy Fleet Truck',
+      models: 'Ashok Leyland, Tata Prima / Signa, BharatBenz',
+      icon: Icons.local_shipping_rounded,
+    ),
   ];
+
+  static List<String> get _vehicleTypes =>
+      _tnVehicleCatalog.map((e) => e.type).toList();
 
   static const _avatarColors = [
     Color(0xFF1E78F0),
@@ -125,8 +114,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     _nameCtrl = TextEditingController(text: p.fullName);
     _mobileCtrl = TextEditingController(text: p.mobile);
     _emailCtrl = TextEditingController(text: p.email);
-    _passwordCtrl = TextEditingController();
-    _regCtrl = TextEditingController(text: p.vehicleNumber.toUpperCase());
+    _regCtrl = TextEditingController(text: p.vehicleNumber);
     _modelCtrl = TextEditingController(text: p.vehicleModel);
     _vehicleType = _vehicleTypes.contains(p.vehicleType) ? p.vehicleType : _vehicleTypes.first;
     _avatarIndex = p.avatarIndex;
@@ -137,46 +125,24 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     _nameCtrl.dispose();
     _mobileCtrl.dispose();
     _emailCtrl.dispose();
-    _passwordCtrl.dispose();
     _regCtrl.dispose();
     _modelCtrl.dispose();
     super.dispose();
   }
 
-  bool _isSaving = false;
-
-  Future<void> _saveAndContinue() async {
+  void _saveAndContinue() {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSaving = true);
-    final res = await widget.appState.updateProfile(
+    widget.appState.updateProfile(
       fullName: _nameCtrl.text.trim(),
       mobile: _mobileCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
-      password: _passwordCtrl.text.trim().isEmpty
-          ? null
-          : _passwordCtrl.text.trim(),
       vehicleType: _vehicleType,
       vehicleNumber: _regCtrl.text.trim().toUpperCase(),
       vehicleModel: _modelCtrl.text.trim(),
       avatarIndex: _avatarIndex,
     );
-    if (!mounted) return;
-    setState(() => _isSaving = false);
-    if (!res.ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.dangerRed,
-          content: Text(res.error ?? 'Could not save driver profile.'),
-        ),
-      );
-      return;
-    }
-    _regCtrl.text = widget.appState.profile.vehicleNumber;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        backgroundColor: Color(0xFF065F46),
-        content: Text('Driver & Vehicle details verified and saved!'),
-      ),
+      const SnackBar(content: Text('Driver & Vehicle details saved!')),
     );
     widget.onNext();
   }
@@ -225,6 +191,137 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     );
   }
 
+  void _openVehicleSearchSheet() {
+    String query = '';
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final filtered = _tnVehicleCatalog.where((item) {
+              final q = query.trim().toLowerCase();
+              if (q.isEmpty) return true;
+              return item.type.toLowerCase().contains(q) ||
+                  item.models.toLowerCase().contains(q);
+            }).toList();
+
+            return DraggableScrollableSheet(
+              initialChildSize: 0.72,
+              minChildSize: 0.45,
+              maxChildSize: 0.9,
+              expand: false,
+              builder: (ctx, scrollCtrl) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Search Vehicle Type & Models',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.navyDark,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('Close'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        autofocus: true,
+                        onChanged: (v) => setSheetState(() => query = v),
+                        decoration: _fieldDecoration(
+                          hint: 'Search type or TN car (e.g. Creta, Nexon, Innova)',
+                          icon: Icons.search_rounded,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: filtered.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No matching vehicle types found',
+                                  style: TextStyle(color: AppColors.textSecondary),
+                                ),
+                              )
+                            : ListView.separated(
+                                controller: scrollCtrl,
+                                itemCount: filtered.length,
+                                separatorBuilder: (_, _) => const Divider(height: 1),
+                                itemBuilder: (ctx, i) {
+                                  final item = filtered[i];
+                                  final isSelected = item.type == _vehicleType;
+                                  return ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 4,
+                                    ),
+                                    leading: CircleAvatar(
+                                      backgroundColor: isSelected
+                                          ? AppColors.primaryBlue
+                                          : AppColors.skySurface,
+                                      child: Icon(
+                                        item.icon,
+                                        color: isSelected
+                                            ? Colors.white
+                                            : AppColors.primaryBlue,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    title: Text(
+                                      item.type,
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: isSelected
+                                            ? AppColors.primaryBlue
+                                            : AppColors.navyDark,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      item.models,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    trailing: isSelected
+                                        ? const Icon(
+                                            Icons.check_circle_rounded,
+                                            color: AppColors.primaryBlue,
+                                          )
+                                        : null,
+                                    onTap: () {
+                                      setState(() => _vehicleType = item.type);
+                                      Navigator.pop(ctx);
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -244,39 +341,6 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                       IconButton(
                         onPressed: widget.onBack,
                         icon: const Icon(Icons.arrow_back_rounded),
-                      )
-                    else if (widget.onSwitchAccount != null)
-                      IconButton(
-                        tooltip: 'Switch Account / Log Out',
-                        onPressed: () {
-                          showDialog<void>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Switch Account?'),
-                              content: const Text(
-                                'Do you want to log out and sign in with a different WhatsApp or Email account?',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text('Stay Here'),
-                                ),
-                                FilledButton(
-                                  onPressed: () {
-                                    Navigator.pop(ctx);
-                                    widget.onSwitchAccount!();
-                                  },
-                                  child: const Text('Log Out'),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                        icon: const Icon(
-                          Icons.logout_rounded,
-                          size: 20,
-                          color: AppColors.navyMuted,
-                        ),
                       )
                     else
                       const SizedBox(width: 48),
@@ -345,9 +409,9 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                       backgroundColor:
                                           _avatarColors[_avatarIndex % _avatarColors.length],
                                       child: Text(
-                                        _nameCtrl.text.trim().isNotEmpty
+                                        _nameCtrl.text.isNotEmpty
                                             ? _nameCtrl.text.trim()[0].toUpperCase()
-                                            : '?',
+                                            : 'R',
                                         style: const TextStyle(
                                           fontSize: 30,
                                           fontWeight: FontWeight.w800,
@@ -430,7 +494,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                     : null,
                               ),
                               const SizedBox(height: 14),
-                              _fieldLabel('Email Address (Optional)'),
+                              _fieldLabel('Email Address'),
                               TextFormField(
                                 controller: _emailCtrl,
                                 keyboardType: TextInputType.emailAddress,
@@ -438,52 +502,8 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                   hint: 'name@example.com',
                                   icon: Icons.email_outlined,
                                 ),
-                                validator: (v) {
-                                  final val = (v ?? '').trim();
-                                  if (val.isEmpty) return null;
-                                  return !val.contains('@') ? 'Enter valid email' : null;
-                                },
-                              ),
-                              const SizedBox(height: 14),
-                              _fieldLabel(
-                                widget.isEditMode
-                                    ? 'New Password (Optional — leave blank to keep current)'
-                                    : 'Create Account Password (min 6 chars)',
-                              ),
-                              TextFormField(
-                                controller: _passwordCtrl,
-                                obscureText: _obscurePw,
-                                decoration: _fieldDecoration(
-                                  hint: widget.isEditMode
-                                      ? 'Leave blank to keep existing password'
-                                      : 'Set password for direct login',
-                                  icon: Icons.lock_outline_rounded,
-                                ).copyWith(
-                                  suffixIcon: IconButton(
-                                    onPressed: () =>
-                                        setState(() => _obscurePw = !_obscurePw),
-                                    icon: Icon(
-                                      _obscurePw
-                                          ? Icons.visibility_off_outlined
-                                          : Icons.visibility_outlined,
-                                      size: 19,
-                                      color: AppColors.navyMuted,
-                                    ),
-                                  ),
-                                ),
-                                validator: (v) {
-                                  final val = (v ?? '').trim();
-                                  if (widget.isEditMode && val.isEmpty) {
-                                    return null;
-                                  }
-                                  if (!widget.isEditMode && val.isEmpty) {
-                                    return null;
-                                  }
-                                  if (val.length < 6) {
-                                    return 'Password must be at least 6 characters';
-                                  }
-                                  return null;
-                                },
+                                validator: (v) =>
+                                    (v == null || !v.contains('@')) ? 'Enter valid email' : null,
                               ),
                             ],
                           ),
@@ -504,18 +524,60 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               _fieldLabel('Vehicle Type'),
-                              DropdownButtonFormField<String>(
-                                initialValue: _vehicleType,
-                                decoration: _fieldDecoration(
-                                  hint: 'Select vehicle type',
-                                  icon: Icons.directions_car_outlined,
-                                ),
-                                items: _vehicleTypes
-                                    .map((vt) => DropdownMenuItem(value: vt, child: Text(vt)))
-                                    .toList(),
-                                onChanged: (val) {
-                                  if (val != null) setState(() => _vehicleType = val);
-                                },
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: _vehicleType,
+                                      isExpanded: true,
+                                      menuMaxHeight: 320,
+                                      decoration: _fieldDecoration(
+                                        hint: 'Select vehicle type',
+                                        icon: Icons.directions_car_outlined,
+                                      ),
+                                      items: _vehicleTypes
+                                          .map(
+                                            (vt) => DropdownMenuItem(
+                                              value: vt,
+                                              child: Text(
+                                                vt,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (val) {
+                                        if (val != null) setState(() => _vehicleType = val);
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Tooltip(
+                                    message: 'Search Vehicle Type & Models',
+                                    child: InkWell(
+                                      onTap: _openVehicleSearchSheet,
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: Container(
+                                        width: 50,
+                                        height: 50,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.skySurface,
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: AppColors.primaryBlue.withValues(alpha: 0.35),
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.search_rounded,
+                                          color: AppColors.primaryBlue,
+                                          size: 23,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 14),
                               _fieldLabel('Vehicle Make & Model'),
@@ -529,24 +591,17 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                                     (v == null || v.trim().isEmpty) ? 'Enter vehicle model' : null,
                               ),
                               const SizedBox(height: 14),
-                              _fieldLabel('Vehicle Registration Number (CAPS RTO Format)'),
+                              _fieldLabel('Vehicle Registration Number'),
                               TextFormField(
                                 controller: _regCtrl,
                                 textCapitalization: TextCapitalization.characters,
-                                inputFormatters: [
-                                  _UpperCaseIndianRtoFormatter(),
-                                  LengthLimitingTextInputFormatter(14),
-                                ],
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.0,
-                                  color: AppColors.navyDark,
-                                ),
                                 decoration: _fieldDecoration(
-                                  hint: 'TN 09 AB 1234',
+                                  hint: 'e.g. TN 09 DK 4582',
                                   icon: Icons.pin_outlined,
                                 ),
-                                validator: _validateIndianVehicleRegistration,
+                                validator: (v) => (v == null || v.trim().length < 5)
+                                    ? 'Enter valid registration number'
+                                    : null,
                               ),
                             ],
                           ),
@@ -555,7 +610,6 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                         PrimaryGradientButton(
                           label: widget.isEditMode ? 'Save Changes' : 'Next: Face Registration',
                           trailingArrow: !widget.isEditMode,
-                          isLoading: _isSaving,
                           onPressed: _saveAndContinue,
                         ),
                         const SizedBox(height: 16),
@@ -598,17 +652,8 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
   Timer? _scanTimer;
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.appState.cameraPermissionGranted) {
-      unawaited(VisionBridge.startFaceCalibration());
-    }
-  }
-
-  @override
   void dispose() {
     _scanTimer?.cancel();
-    VisionBridge.stopFaceCalibration();
     super.dispose();
   }
 
@@ -618,27 +663,11 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
       _isCompleted = false;
       _progress = 0.05;
     });
-    unawaited(VisionBridge.startFaceCalibration());
 
-    int ticksWaitingForFace = 0;
     _scanTimer?.cancel();
     _scanTimer = Timer.periodic(const Duration(milliseconds: 120), (timer) {
       if (!mounted) {
         timer.cancel();
-        return;
-      }
-      final faceVisible =
-          !VisionBridge.isLiveCameraSupported || widget.appState.liveFaceDetected;
-      if (!faceVisible) {
-        ticksWaitingForFace++;
-        if (ticksWaitingForFace == 12) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              duration: Duration(seconds: 2),
-              content: Text('Please position your face clearly in front of the camera.'),
-            ),
-          );
-        }
         return;
       }
       setState(() {
@@ -785,8 +814,6 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                         isScanning: _isScanning,
                         scanProgress: _progress,
                         height: 255,
-                        useLiveCamera: true,
-                        isNightMode: widget.appState.isNightEnvironment,
                       ),
                       const SizedBox(height: 18),
                       GlassCard(
@@ -837,7 +864,7 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 const Text(
-                                  'Front Camera Permission: Active',
+                                  'Simulated Camera Permission: Granted',
                                   style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                                 ),
                                 TextButton(
@@ -847,7 +874,7 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                                     minimumSize: const Size(40, 24),
                                   ),
                                   child: const Text(
-                                    'Disable Camera',
+                                    'Simulate Deny',
                                     style: TextStyle(fontSize: 11.5),
                                   ),
                                 ),
@@ -911,9 +938,9 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
   void _showAddContactSheet() {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
-    final relationCtrl = TextEditingController();
+    final relationCtrl = TextEditingController(text: 'Family');
     final phoneCtrl = TextEditingController(text: '+91 ');
-    bool isPrimary = widget.appState.contacts.isEmpty;
+    bool isPrimary = false;
 
     showModalBottomSheet<void>(
       context: context,
@@ -1202,7 +1229,7 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              '${c.relation} • ${c.phone}',
+                                              '${c.relation} â€¢ ${c.phone}',
                                               style: const TextStyle(
                                                 fontSize: 12.5,
                                                 color: AppColors.textSecondary,
@@ -1242,7 +1269,7 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
                     PrimaryGradientButton(
                       label: widget.isStandalone
                           ? 'Save & Return'
-                          : 'Complete Setup → Home Dashboard',
+                          : 'Complete Setup â†’ Home Dashboard',
                       onPressed: contacts.isEmpty
                           ? null
                           : () {

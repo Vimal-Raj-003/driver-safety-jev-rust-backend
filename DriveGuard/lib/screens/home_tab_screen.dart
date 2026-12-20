@@ -180,7 +180,7 @@ class HomeTabScreen extends StatelessWidget {
                   radius: 21,
                   backgroundColor: AppColors.primaryBlue,
                   child: Text(
-                    profile.avatarInitial,
+                    profile.firstName[0].toUpperCase(),
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
@@ -314,10 +314,7 @@ class HomeTabScreen extends StatelessWidget {
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            profile.vehicleModel.trim().isNotEmpty ||
-                                    profile.vehicleNumber.trim().isNotEmpty
-                                ? '${profile.vehicleModel} • ${profile.vehicleNumber}'
-                                : 'Vehicle Details Saved',
+                            '${profile.vehicleModel} • ${profile.vehicleNumber}',
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,

@@ -1,4 +1,4 @@
-use crate::handlers::{dashboard, jev, sos, trip, user};
+use crate::handlers::{dashboard, jev, mobile_preview, sos, trip, user};
 use crate::safety::evaluate_safety;
 use crate::AppState;
 use axum::{
@@ -23,7 +23,9 @@ async fn health_check(State(state): State<Arc<AppState>>) -> Json<Value> {
         "status": if db_ok { "ok" } else { "degraded" },
         "service": "driver-safety-rust-backend",
         "database_connected": db_ok,
+        "mobile_app_preview_url": format!("{}/app", state.config.public_base_url),
         "features": [
+            "interactive_mobile_view_simulator",
             "jwt_auth",
             "driver_deep_focus_seat_lock",
             "multi_signal_biometric_rules_ear_mar_perclos_pitch",
@@ -46,6 +48,9 @@ async fn evaluate_safety_preview(Query(q): Query<SafetyQuery>) -> Json<Value> {
 
 pub fn create_router(state: Arc<AppState>) -> Router {
     Router::new()
+        // Interactive Mobile-View App UI
+        .route("/", get(mobile_preview::mobile_app_simulator_page))
+        .route("/app", get(mobile_preview::mobile_app_simulator_page))
         .route("/health", get(health_check))
         .route("/api/safety/evaluate", get(evaluate_safety_preview))
         // Auth & Driver Emergency Profile

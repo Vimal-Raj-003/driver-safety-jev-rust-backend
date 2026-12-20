@@ -329,7 +329,7 @@ class DistractionAlertScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Head turned backward/sideways for over 1 minute (> 60s). JEV suppressed false sleep alarm — please face forward now!',
+                  'You have been looking away from the road for over 1 minute. Please face forward now!',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white70,

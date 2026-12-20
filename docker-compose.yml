@@ -28,11 +28,24 @@ services:
     environment:
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: 8090
-      PUBLIC_BASE_URL: http://127.0.0.1:8090
+      PUBLIC_BASE_URL: http://localhost:8090
       DATABASE_URL: postgres://postgres:postgres_password@postgres:5432/driver_safety_db
       JWT_SECRET: driver_safety_rust_flutter_jwt_secret_2026
     ports:
       - "8090:8090"
 
+  https-proxy:
+    image: caddy:2-alpine
+    container_name: driver_safety_https
+    restart: unless-stopped
+    depends_on:
+      - rust-backend
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./Caddyfile.https:/etc/caddy/Caddyfile:ro
+      - caddy_safety_data:/data
+
 volumes:
   pg_safety_data:
+  caddy_safety_data:

@@ -1,0 +1,8 @@
+{
+  auto_https disable_redirects
+}
+
+https://:8443 {
+  tls internal
+  reverse_proxy rust-backend:8090
+}

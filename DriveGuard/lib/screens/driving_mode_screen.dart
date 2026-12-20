@@ -8,7 +8,7 @@ import '../widgets/common_widgets.dart';
 /// 08 - Driving Mode (Combines Image 1 Screen #5 Speedometer 72 km/h & Screen #6 Driver Monitoring)
 class DrivingModeScreen extends StatefulWidget {
   final DriveSafeState appState;
-  final int initialTabIndex; // 0 = Speedometer HUD, 1 = AI Driver Monitoring
+  final int initialTabIndex; // 0 = AI Eye Cam (Left), 1 = Driving HUD (Right)
   final VoidCallback onBack;
   final VoidCallback onOpenDrowsinessAlert;
   final VoidCallback onOpenDistractionAlert;
@@ -100,7 +100,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
       builder: (context, _) {
         final s = widget.appState;
         return Scaffold(
-          body: _viewIndex == 0 ? _buildSpeedometerView(s) : _buildMonitoringView(s),
+          body: _viewIndex == 0 ? _buildMonitoringView(s) : _buildSpeedometerView(s),
         );
       },
     );
@@ -163,19 +163,27 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
         ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
             child: Column(
               children: [
-                // Top Bar + Mode Switcher
+                // Top Bar matching Driver Monitoring exact Y-position
                 Row(
                   children: [
                     _CircleIconBtn(
                       icon: Icons.arrow_back_rounded,
                       onTap: widget.onBack,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildModeSegmentedToggle()),
-                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Driving HUD',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 18.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                    ),
                     _CircleIconBtn(
                       icon: Icons.sos_rounded,
                       iconColor: AppColors.dangerRed,
@@ -186,7 +194,9 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 14),
+                _buildModeSegmentedToggle(),
+                const SizedBox(height: 16),
                 // Circular 72 km/h Speedometer Gauge (comfortably centered in sky)
                 SpeedometerArcGauge(
                   speedKmh: s.currentSpeedKmh,
@@ -529,7 +539,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Text(
-                  'Driving HUD',
+                  'AI Eye Cam',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12.5,
@@ -550,7 +560,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Text(
-                  'AI Eye Cam',
+                  'Driving HUD',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12.5,

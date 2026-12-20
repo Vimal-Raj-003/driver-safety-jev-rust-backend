@@ -145,13 +145,35 @@ class ProfileTabScreen extends StatelessWidget {
           const SizedBox(height: 16),
 
           // Personal & Vehicle Details Card
-          const Text(
-            'Vehicle & Contact Info',
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.navyDark,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Vehicle & Contact Info',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: onEditProfile,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 15, color: AppColors.primaryBlue),
+                label: const Text(
+                  'Edit Vehicle',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryBlue,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           GlassCard(
@@ -539,32 +561,85 @@ class SettingsScreen extends StatelessWidget {
                                   onChanged: appState.setAudioWarnings,
                                 ),
                                 const Divider(height: 8),
-                                ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: const Icon(
-                                    Icons.timer_outlined,
-                                    color: AppColors.dangerRed,
-                                  ),
-                                  title: const Text(
-                                    'SOS Cancel Countdown',
-                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                                  ),
-                                  subtitle: const Text(
-                                    'Window before alerting emergency contacts',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  trailing: SegmentedButton<int>(
-                                    segments: const [
-                                      ButtonSegment(value: 5, label: Text('5s')),
-                                      ButtonSegment(value: 10, label: Text('10s')),
-                                      ButtonSegment(value: 15, label: Text('15s')),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Row(
+                                        children: [
+                                          Icon(
+                                            Icons.timer_outlined,
+                                            color: AppColors.dangerRed,
+                                            size: 22,
+                                          ),
+                                          SizedBox(width: 14),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  'SOS Cancel Countdown',
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 14,
+                                                    color: AppColors.navyDark,
+                                                  ),
+                                                ),
+                                                SizedBox(height: 2),
+                                                Text(
+                                                  'Window before alerting emergency contacts',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: AppColors.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Row(
+                                        children: [5, 10, 15].map((sec) {
+                                          final selected = appState.sosCountdownDuration == sec;
+                                          return Expanded(
+                                            child: Padding(
+                                              padding: EdgeInsets.only(right: sec == 15 ? 0 : 8),
+                                              child: GestureDetector(
+                                                onTap: () => appState.setSosCountdownDuration(sec),
+                                                child: AnimatedContainer(
+                                                  duration: const Duration(milliseconds: 180),
+                                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                                  decoration: BoxDecoration(
+                                                    color: selected
+                                                        ? AppColors.primaryBlue
+                                                        : const Color(0xFFF1F5F9),
+                                                    borderRadius: BorderRadius.circular(14),
+                                                    border: Border.all(
+                                                      color: selected
+                                                          ? AppColors.primaryBlue
+                                                          : AppColors.borderBlueGrey,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '$sec sec',
+                                                    textAlign: TextAlign.center,
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight: FontWeight.w800,
+                                                      color: selected
+                                                          ? Colors.white
+                                                          : AppColors.navyMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
                                     ],
-                                    selected: {appState.sosCountdownDuration},
-                                    onSelectionChanged: (s) =>
-                                        appState.setSosCountdownDuration(s.first),
-                                    style: const ButtonStyle(
-                                      visualDensity: VisualDensity.compact,
-                                    ),
                                   ),
                                 ),
                               ],

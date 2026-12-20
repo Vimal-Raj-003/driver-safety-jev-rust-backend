@@ -30,69 +30,127 @@ class HomeTabScreen extends StatelessWidget {
   });
 
   void _showNotificationsSheet(BuildContext context) {
+    final recentAlerts = <({TripRecord trip, TripAlertEvent event})>[];
+    for (final trip in appState.allTrips) {
+      for (final ev in trip.events) {
+        if (ev.type != MonitoringStatus.normal) {
+          recentAlerts.add((trip: trip, event: ev));
+        }
+      }
+    }
+
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.white,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Safety Notifications',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.navyDark,
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Safety Notifications & Alerts',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.navyDark,
+                      ),
                     ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (recentAlerts.isEmpty)
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: AppColors.safeGreenSoft,
+                      child: Icon(Icons.verified_user_rounded, color: AppColors.safeGreen),
+                    ),
+                    title: Text(
+                      'All Clear • Zero Recent Alerts',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      'No drowsiness or distraction events recorded.',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  )
+                else
+                  ...recentAlerts.take(4).map((item) {
+                    final isDrowsy = item.event.type == MonitoringStatus.drowsy;
+                    final isSos = item.event.type == MonitoringStatus.accident;
+                    final color = isSos
+                        ? AppColors.dangerRed
+                        : isDrowsy
+                            ? AppColors.warningAmber
+                            : AppColors.distractionOrange;
+                    final icon = isSos
+                        ? Icons.sos_rounded
+                        : isDrowsy
+                            ? Icons.bedtime_rounded
+                            : Icons.visibility_off_rounded;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        onOpenTripDetails(item.trip);
+                      },
+                      leading: CircleAvatar(
+                        backgroundColor: color.withValues(alpha: 0.14),
+                        child: Icon(icon, color: color, size: 20),
+                      ),
+                      title: Text(
+                        item.event.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: AppColors.navyDark,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${item.event.timeLabel} • ${item.trip.title}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textLight,
+                      ),
+                    );
+                  }),
+                const Divider(),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundColor: AppColors.safeGreenSoft,
+                    child: Icon(Icons.verified_user_rounded, color: AppColors.safeGreen),
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Close'),
+                  title: Text(
+                    'Face Calibration Active',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: CircleAvatar(
-                  backgroundColor: AppColors.safeGreenSoft,
-                  child: Icon(Icons.verified_user_rounded, color: AppColors.safeGreen),
+                  subtitle: Text(
+                    'AI eye-tracking baseline verified for today’s drives.',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
-                title: Text(
-                  'Face Calibration Active',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
-                subtitle: Text(
-                  'AI eye-tracking baseline verified for today’s drives.',
-                  style: TextStyle(fontSize: 12.5),
-                ),
-              ),
-              const Divider(),
-              const ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: CircleAvatar(
-                  backgroundColor: Color(0xFFE0F2FE),
-                  child: Icon(Icons.emoji_events_rounded, color: AppColors.primaryBlue),
-                ),
-                title: Text(
-                  '94/100 Morning Drive Score!',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
-                subtitle: Text(
-                  'Zero drowsiness incidents across 24.6 km.',
-                  style: TextStyle(fontSize: 12.5),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

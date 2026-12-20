@@ -1,0 +1,16 @@
+# Rust build artifacts
+backend/target/
+**/target/
+
+# Local databases & logs
+backend/.pgdata/
+backend/pg.log
+*.log
+
+# Environment secrets (keep .env.example committed)
+.env
+backend/.env
+
+# Python cache
+__pycache__/
+*.pyc

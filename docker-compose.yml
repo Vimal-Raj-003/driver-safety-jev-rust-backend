@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: driver_safety_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_password
+      POSTGRES_DB: driver_safety_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - pg_safety_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d driver_safety_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rust-backend:
+    build:
+      context: ./backend
+    container_name: driver_safety_rust_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 8090
+      PUBLIC_BASE_URL: http://127.0.0.1:8090
+      DATABASE_URL: postgres://postgres:postgres_password@postgres:5432/driver_safety_db
+      JWT_SECRET: driver_safety_rust_flutter_jwt_secret_2026
+    ports:
+      - "8090:8090"
+
+volumes:
+  pg_safety_data:

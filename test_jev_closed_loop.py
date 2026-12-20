@@ -1,0 +1,200 @@
+"""
+End-to-End Verification Suite for Driver Deep-Focus Lock & JEV Closed-Loop Sleep Engine.
+Tests:
+  1. Driver Deep-Focus Seat Lock (ignoring 2 cabin passengers)
+  2. Passenger Sleep Guard (back-seat passenger sleeping 4.0s -> NO false alarm)
+  3. Loop A: Driver eyes closed 2.5s -> JEV Rule Check -> 2s Beep Alarm -> Driver turns OFF alarm & opens eyes (EAR 0.36) -> Recognized AWAKE -> Monitoring Resumed!
+  4. Loop B: Driver eyes closed 2.9s -> JEV Rule Check -> 2s Beep Alarm -> Driver does NOT turn off alarm / still asleep -> Auto SOS Alert + Family Direct Call + Live Map!
+"""
+
+import json
+import urllib.request
+import uuid
+
+BASE_URL = "http://127.0.0.1:8090"
+
+
+def api_call(method: str, path: str, payload=None, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(f"{BASE_URL}{path}", data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return resp.status, json.loads(resp.read().decode("utf-8"))
+
+
+def main():
+    print("=== 1. HEALTH CHECK ===")
+    status, health = api_call("GET", "/health")
+    assert status == 200 and health["database_connected"] is True
+    print("Health OK:", json.dumps(health, indent=2))
+
+    mobile = f"99{str(uuid.uuid4().int)[:8]}"
+    print(f"\n=== 2. REGISTER DRIVER + FAMILY CONTACT ({mobile}) ===")
+    status, auth = api_call(
+        "POST",
+        "/api/auth/register",
+        {
+            "full_name": "Vimal Raj",
+            "mobile_number": mobile,
+            "password": "driver_safe_2026",
+            "vehicle_number": "TN 38 VR 0007",
+            "blood_group": "O+",
+            "preferred_emergency_number": "112",
+            "primary_contact": {
+                "contact_name": "Family Emergency (Wife)",
+                "relation": "Wife",
+                "phone_number": "9876509999",
+                "is_primary": True,
+            },
+        },
+    )
+    assert status == 201
+    token = auth["token"]
+
+    print("\n=== 3. START TRIP & LOCK DEEP FOCUS ON CAR DRIVER (IGNORING 2 PASSENGERS) ===")
+    status, trip_data = api_call(
+        "POST",
+        "/api/trips/start",
+        {
+            "latitude": 11.0168,
+            "longitude": 76.9558,
+            "ambient_light_lux": 120.0,
+            "client_local_hour": 14,
+        },
+        token=token,
+    )
+    trip_id = trip_data["trip"]["id"]
+
+    status, focus_resp = api_call(
+        "POST",
+        "/api/driver-focus/lock",
+        {
+            "trip_id": trip_id,
+            "driver_face_signature": "insightface_driver_primary_emb_v1",
+            "seat_zone": "driver_primary_roi",
+            "face_confidence": 0.99,
+            "total_faces_in_cabin": 3,
+            "passengers_ignored": 2,
+            "vision_pipeline": "mediapipe_opencv_insightface",
+            "ambient_light_lux": 120.0,
+            "client_local_hour": 14,
+        },
+        token=token,
+    )
+    assert status == 201
+    print("Deep-Focus Message:", focus_resp["message"])
+
+    print("\n=== 4. PASSENGER SLEEP GUARD TEST (Passenger sleeping 4.2s must NOT trigger alarm) ===")
+    _, pass_eval = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "back_seat_passenger",
+            "driver_face_confidence": 0.92,
+            "passengers_ignored": 2,
+            "eye_closed_sec": 4.2,
+            "ear_value": 0.05,
+            "speed_kmh": 70.0,
+            "ambient_light_lux": 120.0,
+            "client_local_hour": 14,
+            "latitude": 11.0180,
+            "longitude": 76.9570,
+        },
+        token=token,
+    )
+    assert pass_eval["verification"]["jev_decision"] == "IGNORE_NON_DRIVER_FACE"
+    assert pass_eval["verification"]["beep_alarm"]["trigger_beep_alarm"] is False
+    print("Passenger Guard Passed:", pass_eval["verification"]["jev_decision"])
+
+    print("\n=== 5. LOOP BRANCH A: DRIVER EYES CLOSED 2.5s -> JEV BEEP ALARM -> DRIVER TURNS OFF & WAKES UP ===")
+    _, sleep1 = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.99,
+            "passengers_ignored": 2,
+            "eye_closed_sec": 2.5,
+            "ear_value": 0.07,
+            "perclos_pct": 68.0,
+            "head_pitch_deg": -16.5,
+            "speed_kmh": 72.0,
+            "ambient_light_lux": 110.0,
+            "client_local_hour": 14,
+            "latitude": 11.0210,
+            "longitude": 76.9610,
+        },
+        token=token,
+    )
+    alert_id_1 = sleep1["jev_alert_id"]
+    assert sleep1["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    assert sleep1["verification"]["beep_alarm"]["beep_duration_sec"] == 2
+    print("JEV Decision:", sleep1["verification"]["jev_decision"], "| Rules:", sleep1["verification"]["matched_rules"])
+
+    # Driver turns OFF alarm and opens eyes wide (EAR = 0.36)
+    _, awake_ack = api_call(
+        "POST",
+        f"/api/jev/{alert_id_1}/ack-awake",
+        {
+            "alarm_turned_off_by_driver": True,
+            "current_ear_value": 0.36,
+        },
+        token=token,
+    )
+    assert awake_ack["awake_recognized"] is True
+    assert awake_ack["loop_state"] == "MONITORING_RESUMED"
+    print("Awake Reset Verified:", awake_ack["message"])
+
+    print("\n=== 6. LOOP BRANCH B: DRIVER EYES CLOSED 2.9s AT NIGHT -> BEEP ALARM NOT DISMISSED -> FAMILY CALL + SOS ===")
+    _, sleep2 = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.99,
+            "passengers_ignored": 2,
+            "eye_closed_sec": 2.9,
+            "ear_value": 0.05,
+            "perclos_pct": 94.0,
+            "head_pitch_deg": -22.0,
+            "speed_kmh": 82.0,
+            "ambient_light_lux": 4.5,
+            "client_local_hour": 23,
+            "latitude": 11.0295,
+            "longitude": 76.9715,
+        },
+        token=token,
+    )
+    alert_id_2 = sleep2["jev_alert_id"]
+    assert sleep2["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+
+    # Alarm NOT turned off & driver still asleep -> JEV Escalates to SOS + Family Call!
+    sos_status, sos_esc = api_call(
+        "POST",
+        f"/api/jev/{alert_id_2}/escalate-sos",
+        {
+            "latitude": 11.0310,
+            "longitude": 76.9735,
+            "speed_kmh": 78.0,
+        },
+        token=token,
+    )
+    assert sos_status == 201
+    assert sos_esc["loop_state"] == "SOS_ESCALATED"
+    call_action = sos_esc["family_and_emergency_call_action"]
+    assert call_action["call_family_number"] == "9876509999"
+    print("SOS Escalated! Family Direct Call ->", call_action["family_contact_name"], call_action["call_family_number"])
+    print("Live Emergency Map ->", sos_esc["live_tracking_url"])
+    print("\nALL JEV CLOSED-LOOP & DEEP-FOCUS TESTS PASSED 100%!")
+
+
+if __name__ == "__main__":
+    main()

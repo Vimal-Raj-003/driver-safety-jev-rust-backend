@@ -1,0 +1,83 @@
+use crate::handlers::{dashboard, jev, sos, trip, user};
+use crate::safety::evaluate_safety;
+use crate::AppState;
+use axum::{
+    extract::{Query, State},
+    routing::{delete, get, post},
+    Json, Router,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+#[derive(Debug, Deserialize)]
+pub struct SafetyQuery {
+    pub speed_kmh: Option<f64>,
+    pub lux: Option<f64>,
+    pub hour: Option<u32>,
+}
+
+async fn health_check(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let db_ok = sqlx::query("SELECT 1").execute(&state.pool).await.is_ok();
+    Json(json!({
+        "status": if db_ok { "ok" } else { "degraded" },
+        "service": "driver-safety-rust-backend",
+        "database_connected": db_ok,
+        "features": [
+            "jwt_auth",
+            "driver_deep_focus_seat_lock",
+            "multi_signal_biometric_rules_ear_mar_perclos_pitch",
+            "jev_closed_loop_beep_awake_reset_and_family_sos",
+            "morning_vs_night_strict_safety",
+            "vision_mode_glare_guard_215",
+            "live_speed_monitoring",
+            "auto_family_call_and_112_sos",
+            "offline_blackbox_queue_sync",
+            "dead_zone_signal_lost_watchdog",
+            "live_family_openstreetmap_dashboard"
+        ]
+    }))
+}
+
+async fn evaluate_safety_preview(Query(q): Query<SafetyQuery>) -> Json<Value> {
+    let rules = evaluate_safety(q.speed_kmh.unwrap_or(0.0), q.lux, q.hour);
+    Json(json!(rules))
+}
+
+pub fn create_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/health", get(health_check))
+        .route("/api/safety/evaluate", get(evaluate_safety_preview))
+        // Auth & Driver Emergency Profile
+        .route("/api/auth/register", post(user::register))
+        .route("/api/auth/login", post(user::login))
+        .route("/api/profile", get(user::get_profile))
+        .route("/api/profile/contacts", post(user::add_contact))
+        .route("/api/profile/contacts/:id", delete(user::delete_contact))
+        // Driver Deep-Focus Lock & JEV Closed-Loop Sleep Verification Engine
+        .route("/api/driver-focus/lock", post(jev::lock_driver_focus))
+        .route("/api/jev/evaluate", post(jev::evaluate_with_jev))
+        .route(
+            "/api/jev/:alert_id/ack-awake",
+            post(jev::acknowledge_driver_awake),
+        )
+        .route(
+            "/api/jev/:alert_id/escalate-sos",
+            post(jev::escalate_unresponsive_to_family_sos),
+        )
+        // Travel, Speed, Night/Morning Vision & Live Telemetry
+        .route("/api/trips/start", post(trip::start_trip))
+        .route("/api/trips/:id/telemetry", post(trip::update_telemetry))
+        .route("/api/trips/:id/end", post(trip::end_trip))
+        .route("/api/trips/:id/status", get(trip::get_trip_live_status))
+        // Direct SOS Trigger, Offline Black-Box Recovery & History
+        .route("/api/sos/trigger", post(sos::trigger_sos))
+        .route("/api/sos/offline-sync", post(sos::sync_offline_blackbox))
+        .route("/api/sos/:id/resolve", post(sos::resolve_sos))
+        .route("/api/sos/history", get(sos::list_sos_history))
+        .route("/api/sos/:id/public", get(sos::get_public_incident))
+        // Live Family Monitoring & Emergency SOS Map Pages (OpenStreetMap)
+        .route("/monitor/:trip_id", get(dashboard::live_family_monitor_page))
+        .route("/track/:incident_id", get(dashboard::emergency_sos_track_page))
+        .with_state(state)
+}

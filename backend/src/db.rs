@@ -1,0 +1,17 @@
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use std::time::Duration;
+use tracing::info;
+
+pub async fn connect_and_migrate(database_url: &str) -> Result<PgPool, sqlx::Error> {
+    let pool = PgPoolOptions::new()
+        .max_connections(15)
+        .acquire_timeout(Duration::from_secs(10))
+        .connect(database_url)
+        .await?;
+
+    let migration_sql = include_str!("../migrations/001_init_schema.sql");
+    sqlx::raw_sql(migration_sql).execute(&pool).await?;
+    info!("PostgreSQL connected and all 6 safety tables verified/created.");
+
+    Ok(pool)
+}

@@ -40,7 +40,7 @@ pub async fn trigger_sos(
         })?;
 
     let contacts: Vec<EmergencyContact> = sqlx::query_as::<_, EmergencyContact>(
-        "SELECT * FROM emergency_contacts WHERE user_id = $1 ORDER BY is_primary DESC, created_at ASC",
+        "SELECT * FROM emergency_contacts WHERE user_id = $1 ORDER BY is_primary DESC, created_at DESC",
     )
     .bind(user.id)
     .fetch_all(&state.pool)
@@ -101,8 +101,12 @@ pub async fn trigger_sos(
         contacts.iter().map(|c| c.phone_number.clone()).collect();
     let preformatted_sms_text = build_sms_alert_message(&user, &incident, &live_tracking_url);
 
+    let default_auto_dial = primary_family_dial
+        .clone()
+        .unwrap_or_else(|| user.preferred_emergency_number.clone());
+
     let apk_immediate_actions = ApkEmergencyActions {
-        auto_dial_number: user.preferred_emergency_number.clone(), // "112" works across any network tower!
+        auto_dial_number: default_auto_dial, // Defaults directly to Emergency Family Contact (Wife), fallback 112
         secondary_family_dial: primary_family_dial,
         offline_sms_recipients,
         preformatted_sms_text,

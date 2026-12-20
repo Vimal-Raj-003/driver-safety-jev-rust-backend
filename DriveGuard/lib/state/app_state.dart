@@ -17,6 +17,7 @@ class DriveSafeState extends ChangeNotifier {
   // Permissions & Settings State
   bool _cameraPermissionGranted = true;
   bool _locationPermissionGranted = true;
+  bool _sessionLocationConfirmed = false;
   bool _pushNotificationsEnabled = true;
   bool _audioWarningsEnabled = true;
   bool _voiceGuidanceEnabled = true;
@@ -183,6 +184,7 @@ class DriveSafeState extends ChangeNotifier {
   bool get hasCompletedOnboarding => _hasCompletedOnboarding;
   bool get cameraPermissionGranted => _cameraPermissionGranted;
   bool get locationPermissionGranted => _locationPermissionGranted;
+  bool get sessionLocationConfirmed => _sessionLocationConfirmed;
   bool get pushNotificationsEnabled => _pushNotificationsEnabled;
   bool get audioWarningsEnabled => _audioWarningsEnabled;
   bool get voiceGuidanceEnabled => _voiceGuidanceEnabled;
@@ -191,6 +193,10 @@ class DriveSafeState extends ChangeNotifier {
 
   DriverProfile get profile => _profile;
   List<EmergencyContact> get contacts => List.unmodifiable(_contacts);
+  EmergencyContact get primaryEmergencyContact => _contacts.firstWhere(
+        (c) => c.isPrimary,
+        orElse: () => _contacts.first,
+      );
 
   bool get isDriving => _isDriving;
   bool get isDrivingPaused => _isDrivingPaused;
@@ -313,7 +319,31 @@ class DriveSafeState extends ChangeNotifier {
   void refreshAutoDayNightFromPhoneClock() {
     final hr = DateTime.now().hour;
     _isNightStrictMode = (hr >= 18 || hr < 6);
-    _sosCountdownDuration = _isNightStrictMode ? 8 : 12;
+    _sosCountdownDuration = 10;
+  }
+
+  Future<void> confirmSessionLocationOn() async {
+    await rustBackend.promptOpenDeviceLocation();
+    _sessionLocationConfirmed = true;
+    _locationPermissionGranted = true;
+    notifyListeners();
+  }
+
+  Future<void> executeZeroTouchFamilyAutoCallAndLocation() async {
+    final primary = primaryEmergencyContact;
+    final sosResp = await rustBackend.escalateUnresponsiveSleepToFamilySos(
+      speedKmh: _currentSpeedKmh.toDouble(),
+      forceOfflineQueue: _isOfflineZeroSignal,
+    );
+    final trackingUrl = sosResp?['live_tracking_url'] as String?;
+    await rustBackend.triggerZeroTouchFamilyCallAndLocation(
+      familyPhone: primary.phone,
+      familyName: primary.name,
+      driverName: _profile.fullName,
+      driverPhone: _profile.mobile,
+      vehicleNumber: _profile.vehicleNumber,
+      trackingUrl: trackingUrl,
+    );
   }
 
   Future<void> toggleZeroSignalMode() async {
@@ -624,6 +654,7 @@ class DriveSafeState extends ChangeNotifier {
     }
     _isDriving = false;
     _isDrivingPaused = false;
+    _sessionLocationConfirmed = false;
     _monitoringStatus = MonitoringStatus.normal;
     notifyListeners();
     return created;

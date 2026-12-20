@@ -274,7 +274,7 @@ pub async fn escalate_unresponsive_to_family_sos(
         .map_err(internal_err)?;
 
     let contacts: Vec<EmergencyContact> = sqlx::query_as::<_, EmergencyContact>(
-        "SELECT * FROM emergency_contacts WHERE user_id = $1 ORDER BY is_primary DESC, created_at ASC",
+        "SELECT * FROM emergency_contacts WHERE user_id = $1 ORDER BY is_primary DESC, created_at DESC",
     )
     .bind(user.id)
     .fetch_all(&state.pool)
@@ -358,8 +358,12 @@ pub async fn escalate_unresponsive_to_family_sos(
             "google_maps_url": google_maps_url,
             "family_and_emergency_call_action": {
                 "auto_call_family_first": true,
+                "zero_touch_auto_direct_call": true,
+                "unresponsive_timeout_sec": 10,
+                "from_driver_mobile": user.mobile_number,
                 "family_contact_name": family_call_name,
                 "call_family_number": family_call_number,
+                "auto_location_transferred": true,
                 "fallback_national_emergency_112": user.preferred_emergency_number,
                 "offline_sms_recipients": sms_recipients,
                 "preformatted_sms_text": sms_text,

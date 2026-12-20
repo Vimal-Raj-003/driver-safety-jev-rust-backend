@@ -104,7 +104,8 @@ pub fn evaluate_safety(
         eye_closure_alarm_sec = 0.80;
     }
 
-    let sos_countdown_sec = if is_night_strict { 8 } else { 10 };
+    // Strict 10-second unresponsive timeout -> automatic zero-touch family call & live location transfer
+    let sos_countdown_sec = 10;
     let watchdog_timeout_sec = if is_night_strict { 120 } else { 300 };
 
     let hud_advisory = if is_overspeed && is_night_strict {

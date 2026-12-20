@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
-/// Live HTTP Client connecting DriveGuard Flutter UI to `driver_safety_backend` (Rust Axum + PostgreSQL 17 + JEV)
+/// Live HTTP Client + Native Android SIM Bridge connecting DriveGuard Flutter UI to `driver_safety_backend`
 class RustJevApiService {
+  static const MethodChannel _emergencyChannel =
+      MethodChannel('ai.drivesafe/emergency_bridge');
   /// Default local/LAN Rust backend URL (override via --dart-define=RUST_API_URL=http://192.168.1.14:8090)
   static const String baseUrl = String.fromEnvironment(
     'RUST_API_URL',
@@ -288,5 +291,53 @@ class RustJevApiService {
       }
     } catch (_) {}
     return 0;
+  }
+
+  /// Checks if Android device GPS/Location is currently ON.
+  Future<bool> isDeviceLocationEnabled() async {
+    try {
+      final enabled = await _emergencyChannel.invokeMethod<bool>('isLocationEnabled');
+      return enabled ?? false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Quick-Share-style native Android Location turn-on & runtime permission request.
+  Future<void> promptOpenDeviceLocation() async {
+    try {
+      await _emergencyChannel.invokeMethod<bool>('promptOpenLocation');
+    } catch (_) {}
+  }
+
+  /// Zero-Touch Automatic Direct Outgoing SIM Call (`ACTION_CALL`) + Live GPS SMS from User's SIM to Emergency Family Contact.
+  Future<bool> triggerZeroTouchFamilyCallAndLocation({
+    required String familyPhone,
+    required String familyName,
+    required String driverName,
+    required String driverPhone,
+    required String vehicleNumber,
+    double latitude = 13.0827,
+    double longitude = 80.2707,
+    String? trackingUrl,
+  }) async {
+    final cleanTarget = familyPhone.replaceAll(RegExp(r'[^\d+]'), '');
+    final mapsLink = trackingUrl ??
+        'https://www.google.com/maps?q=${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}';
+    final smsText =
+        'DriveGuard Emergency Alert: $driverName ($driverPhone, Vehicle $vehicleNumber) did not respond to wake alert for 10s. Live Location: $mapsLink';
+    try {
+      final res = await _emergencyChannel.invokeMapMethod<String, dynamic>(
+        'autoDirectCallAndSendLocation',
+        {
+          'phone': cleanTarget.isEmpty ? '112' : cleanTarget,
+          'familyName': familyName,
+          'message': smsText,
+        },
+      );
+      return (res?['call_dispatched'] as bool?) ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 }

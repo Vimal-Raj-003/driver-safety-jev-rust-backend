@@ -333,6 +333,66 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     }
     .alert-overlay.show { display: flex; }
 
+    /* Quick-Share-Style "Open Location" System Notification Sheet */
+    .loc-prompt-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 42px 16px 18px;
+    }
+    .loc-prompt-backdrop.show { display: flex; }
+    .loc-top-banner {
+      background: rgba(15, 23, 42, 0.94);
+      color: #fff;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 20px;
+      padding: 12px 15px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+      animation: slideDownNotif 0.25s ease-out;
+    }
+    .loc-bottom-sheet {
+      background: #FFFFFF;
+      border-radius: 28px;
+      padding: 22px 20px 18px;
+      box-shadow: 0 -10px 38px rgba(15, 23, 42, 0.28);
+      text-align: center;
+      animation: slideUpSheet 0.26s ease-out;
+    }
+    @keyframes slideDownNotif {
+      from { transform: translateY(-20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes slideUpSheet {
+      from { transform: translateY(36px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .call-pulse-ring {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      background: rgba(16, 185, 129, 0.24);
+      border: 3px solid #34D399;
+      margin: 0 auto 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 42px;
+      animation: callRingPulse 1.2s infinite ease-in-out;
+    }
+    @keyframes callRingPulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65); }
+      50% { transform: scale(1.06); box-shadow: 0 0 0 18px rgba(52, 211, 153, 0); }
+    }
+
     @media (max-width: 450px) {
       body { padding: 0; }
       .phone { width: 100%; height: 100vh; border-radius: 0; padding: 0; border: none; }
@@ -393,14 +453,15 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               </div>
             </div>
 
-            <button class="btn-main" style="height:60px;font-size:17.5px;" onclick="startAutomatedDriving()">
+            <button class="btn-main" style="height:60px;font-size:17.5px;" onclick="requestLocationThenStartDriving()">
               ▶ Start Driving
             </button>
 
             <div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;">
               <div>
-                <div style="font-size:11.5px;color:var(--muted);font-weight:700;">EMERGENCY FAMILY CONTACT</div>
-                <div style="font-size:14.5px;font-weight:800;margin-top:2px;" id="homeFamilySummary">Priya (Wife) • 9840122334</div>
+                <div style="font-size:11px;color:var(--muted);font-weight:800;letter-spacing:0.2px;">DEFAULT AUTO-CALL &amp; LOCATION TRANSFER</div>
+                <div style="font-size:14px;font-weight:900;margin-top:3px;" id="homeFamilySummary">Priya (Wife) • 9840122334</div>
+                <div style="font-size:11.5px;color:#059669;font-weight:700;margin-top:2px;" id="homeCallRouteTxt">From: 9876543210 ➔ Auto-Call after 10s</div>
               </div>
               <button onclick="switchMainTab(1)" style="background:#EAF3FF;color:var(--blue);border:none;padding:8px 13px;border-radius:14px;font-weight:800;font-size:12px;cursor:pointer;">
                 Edit
@@ -467,6 +528,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             </div>
 
             <div class="cam-sub-chips">
+              <span class="sub-chip" id="locLiveChip" style="pointer-events:none;border-color:rgba(16,185,129,0.55);color:#A7F3D0;">📍 Location ON</span>
               <span class="sub-chip" id="dayNightBadge" style="pointer-events:none;">☀️ Auto</span>
               <span class="sub-chip" id="voiceStatusChip" style="pointer-events:none;">🎙️ Voice Ready</span>
               <span class="sub-chip" style="pointer-events:none;"><b id="liveSpeedVal">0</b> km/h</span>
@@ -476,19 +538,54 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         </div>
       </div>
 
-      <!-- ==================== OVERLAY 1: "BE ALERT!" (1-SECOND EYES CLOSED) ==================== -->
+      <!-- ==================== QUICK-SHARE STYLE "OPEN LOCATION" NOTIFICATION PROMPT ==================== -->
+      <div class="loc-prompt-backdrop" id="locationPromptOverlay">
+        <div class="loc-top-banner">
+          <div style="width:38px;height:38px;border-radius:12px;background:rgba(30,120,240,0.25);border:1px solid #38BDF8;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">
+            📍
+          </div>
+          <div style="text-align:left;flex:1;">
+            <div style="font-size:13.5px;font-weight:900;color:#F8FAFC;">Open Location</div>
+            <div style="font-size:11.5px;color:#BAE6FD;margin-top:1px;">Turn on device location to enable auto-emergency sharing</div>
+          </div>
+        </div>
+
+        <div class="loc-bottom-sheet">
+          <div style="width:42px;height:4px;border-radius:4px;background:#CBD5E1;margin:0 auto 14px;"></div>
+          <div style="width:62px;height:62px;border-radius:50%;background:#EAF3FF;color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:30px;margin:0 auto 12px;box-shadow:0 6px 18px rgba(30,120,240,0.18);">
+            📍
+          </div>
+          <h2 style="font-size:20px;font-weight:900;color:var(--navy);">Turn On Device Location?</h2>
+          <p style="font-size:13px;color:#475569;line-height:1.45;margin-top:7px;">
+            Like Quick Share, DriveGuard needs <b>Location ON</b> before driving so your exact spot &amp; automatic call go straight to your Emergency Family Contact if you don't respond within <b>10 seconds</b>.
+          </p>
+          <div style="background:#F1F5F9;border-radius:14px;padding:10px 12px;margin:13px 0 16px;font-size:12px;font-weight:800;color:#0F172A;" id="locPromptRouteBox">
+            📞 From: 9876543210 ➔ Priya (Wife) (9840122334)
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1.45fr;gap:10px;">
+            <button type="button" onclick="cancelLocationPrompt()" style="height:48px;border-radius:24px;border:1.4px solid #CBD5E1;background:#fff;color:#475569;font-weight:800;font-size:14px;cursor:pointer;">
+              Not Now
+            </button>
+            <button type="button" id="btnTurnOnLocConfirm" class="btn-main" style="height:48px;font-size:14.5px;" onclick="confirmTurnOnLocationAndDrive()">
+              📍 Turn On Location
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== OVERLAY 1: "BE ALERT!" (1-SECOND EYES CLOSED -> 10s ZERO-TOUCH AUTO-CALL) ==================== -->
       <div class="alert-overlay" id="wakeOverlay" style="background:linear-gradient(180deg,rgba(217,119,6,0.94) 0%,rgba(180,83,9,0.96) 55%,rgba(69,26,3,0.98) 100%);">
-        <div style="font-size:12.5px;font-weight:800;background:rgba(255,255,255,0.2);padding:6px 14px;border-radius:20px;align-self:center;">
-          🔊 "BE ALERT!" — OPEN EYES OR SAY "I AM AWAKE"
+        <div style="font-size:12px;font-weight:800;background:rgba(255,255,255,0.2);padding:6px 14px;border-radius:20px;align-self:center;">
+          🔊 "BE ALERT!" — AUTO-CALLING FAMILY IN 10s
         </div>
         <div>
-          <div style="width:106px;height:106px;border-radius:50%;background:rgba(255,255,255,0.2);border:4px solid #FDE68A;margin:0 auto 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
-            <span style="font-size:38px;font-weight:900;line-height:1;" id="wakeCountdownTxt">10</span>
-            <span style="font-size:11px;font-weight:700;">sec</span>
+          <div style="width:108px;height:108px;border-radius:50%;background:rgba(255,255,255,0.2);border:4px solid #FDE68A;margin:0 auto 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+            <span style="font-size:40px;font-weight:900;line-height:1;" id="wakeCountdownTxt">10</span>
+            <span style="font-size:11px;font-weight:700;">seconds</span>
           </div>
           <h1 style="font-size:32px;font-weight:900;">Be Alert!</h1>
-          <p style="font-size:14.5px;color:#FEF3C7;margin-top:8px;line-height:1.45;">
-            <b>Open your eyes</b>, say <b>"I am awake"</b>, or tap below — otherwise your family will be called automatically.
+          <p style="font-size:14px;color:#FEF3C7;margin-top:8px;line-height:1.45;" id="wakeAutoCallSubTxt">
+            <b>Open your eyes</b> or say <b>"I am awake"</b> within 10 seconds — otherwise an automatic call &amp; live location will go straight to your Emergency Family Contact with zero touch.
           </p>
         </div>
         <button class="btn-white" style="color:#92400E;height:58px;font-size:17px;" onclick="userConfirmedAwake()">
@@ -513,29 +610,33 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         </button>
       </div>
 
-      <!-- ==================== OVERLAY 3: EMERGENCY SOS & FAMILY CALL ==================== -->
-      <div class="alert-overlay" id="sosOverlay" style="background:linear-gradient(180deg,#C81E1E 0%,#8B1414 55%,#4C0A0A 100%);">
-        <div style="font-size:13px;font-weight:900;background:rgba(255,255,255,0.2);padding:6px 14px;border-radius:20px;align-self:center;">
-          🚨 EMERGENCY SOS SENT
+      <!-- ==================== OVERLAY 3: ZERO-TOUCH AUTOMATIC OUTGOING FAMILY CALL & LIVE LOCATION ==================== -->
+      <div class="alert-overlay" id="sosOverlay" style="background:linear-gradient(180deg,#064E3B 0%,#0F172A 58%,#1E1B4B 100%);">
+        <div style="font-size:11.5px;font-weight:900;background:rgba(16,185,129,0.22);border:1px solid #34D399;color:#A7F3D0;padding:6px 13px;border-radius:20px;align-self:center;">
+          🟢 ZERO-TOUCH AUTO CALL &amp; LIVE LOCATION SENT
         </div>
         <div>
-          <div style="font-size:50px;margin-bottom:8px;">📞🚨</div>
-          <h1 style="font-size:26px;font-weight:900;">Alerting Your Family</h1>
-          <p style="font-size:13.5px;color:#FECACA;margin-top:6px;">Live location shared with your emergency contact.</p>
-          <div style="background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.3);border-radius:20px;padding:14px;margin-top:16px;text-align:left;font-size:13px;line-height:1.65;" id="sosInfoCard"></div>
+          <div class="call-pulse-ring">📞</div>
+          <div style="font-size:12.5px;font-weight:800;color:#6EE7B7;letter-spacing:0.4px;" id="autoCallStatusLine">AUTOMATIC OUTGOING CALL • RINGING...</div>
+          <h1 style="font-size:25px;font-weight:900;margin-top:4px;" id="autoCallTargetTitle">Calling Priya (Wife)...</h1>
+          <div style="font-size:13px;color:#CBD5E1;font-weight:700;margin-top:5px;" id="autoCallFromToLine">From: 9876543210 ➔ To: 9840122334</div>
+          <div style="background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.24);border-radius:20px;padding:13px 14px;margin-top:14px;text-align:left;font-size:12.5px;line-height:1.65;" id="sosInfoCard"></div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          <a id="autoCallFamilyAnchor" href="tel:9840122334" style="text-decoration:none;">
-            <button type="button" class="btn-main btn-green">📞 Call Family Now</button>
-          </a>
-          <a id="autoCall112Anchor" href="tel:112" style="text-decoration:none;">
-            <button type="button" class="btn-main btn-red" style="background:#FF2D2D;">🚑 Call 112 Emergency</button>
-          </a>
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <a id="zeroTouchTelTrigger" href="tel:9840122334" style="display:none;"></a>
           <a id="sosLiveMapAnchor" href="#" target="_blank" style="text-decoration:none;">
-            <button type="button" class="btn-main">📍 Open Shared Location Map</button>
+            <button type="button" class="btn-main" style="height:48px;font-size:14.5px;">📍 Open Sent Live Location Map</button>
           </a>
-          <button class="btn-white" style="height:46px;font-size:14px;" onclick="dismissSosAndResume()">
-            I'm Safe — Return to Driving
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <a id="autoCallFamilyAnchor" href="tel:9840122334" style="text-decoration:none;">
+              <button type="button" class="btn-main btn-green" style="height:46px;font-size:13.5px;">📞 Redial Family</button>
+            </a>
+            <a id="autoCall112Anchor" href="tel:112" style="text-decoration:none;">
+              <button type="button" class="btn-main btn-red" style="height:46px;font-size:13.5px;">🚑 Call 112</button>
+            </a>
+          </div>
+          <button class="btn-white" style="height:46px;font-size:14px;background:#FEE2E2;color:#991B1B;" onclick="dismissSosAndResume()">
+            ✕ End Call &amp; Return to Driving
           </button>
         </div>
       </div>
@@ -549,6 +650,9 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
     window.switchMainTab = switchMainTab;
     window.saveProfileDetails = saveProfileDetails;
+    window.requestLocationThenStartDriving = requestLocationThenStartDriving;
+    window.cancelLocationPrompt = cancelLocationPrompt;
+    window.confirmTurnOnLocationAndDrive = confirmTurnOnLocationAndDrive;
     window.startAutomatedDriving = startAutomatedDriving;
     window.stopAutomatedDriving = stopAutomatedDriving;
     window.userConfirmedAwake = userConfirmedAwake;
@@ -578,6 +682,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let currentLat = 13.0827;
     let currentLng = 80.2707;
     let currentSpeedKmh = 0;
+    let driveLocationTurnedOn = false;
+    let callRingbackTimer = null;
+    let callSecondsTimer = null;
+    let callElapsedSec = 0;
 
     // Background Stealth Eye, Glare, Tunnel, Shake & Sunglasses State
     let openEyeBaselineEar = 0.28;
@@ -722,18 +830,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
     refreshClock();
     fetchLiveSkyPrediction(currentLat, currentLng);
-    if ("geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (p) => {
-          currentLat = p.coords.latitude;
-          currentLng = p.coords.longitude;
-          lastWeatherFetchMs = 0;
-          fetchLiveSkyPrediction(currentLat, currentLng);
-        },
-        () => {},
-        { timeout: 5000 }
-      );
-    }
     setInterval(refreshClock, 15000);
 
     const savedProfile = JSON.parse(localStorage.getItem("dg_user_form") || "null");
@@ -750,12 +846,17 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     function refreshHomeLabels() {
       const name = document.getElementById("inpDriverName").value.trim() || "Driver";
       const first = name.split(" ")[0];
+      const myPhone = document.getElementById("inpDriverPhone").value.trim() || "9876543210";
       const vehicle = document.getElementById("inpVehicle").value.trim() || "Car";
       const famName = document.getElementById("inpFamilyName").value.trim() || "Family";
       const famPhone = document.getElementById("inpFamilyPhone").value.trim() || "112";
       document.getElementById("helloDriverTxt").textContent = `Hello, ${first} 👋`;
       document.getElementById("carBadgeTxt").textContent = `🚗 ${vehicle} • Safety Ready`;
       document.getElementById("homeFamilySummary").textContent = `${famName} • ${famPhone}`;
+      const routeEl = document.getElementById("homeCallRouteTxt");
+      if (routeEl) routeEl.textContent = `From: ${myPhone} ➔ Auto-Call & GPS after 10s`;
+      const promptRoute = document.getElementById("locPromptRouteBox");
+      if (promptRoute) promptRoute.textContent = `📞 From: ${myPhone} ➔ ${famName} (${famPhone})`;
     }
 
     function switchMainTab(idx) {
@@ -817,6 +918,13 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       if (auth && auth.token) {
         authToken = auth.token;
         localStorage.setItem("dg_token", authToken);
+        // Always keep default primary Emergency Family Contact phone synced in DB
+        await apiCall("POST", "/api/profile/contacts", {
+          contact_name: form.familyName,
+          relation: "Emergency Family Contact",
+          phone_number: form.familyPhone.replace(/\s+/g, ""),
+          is_primary: true
+        });
       }
     }
 
@@ -898,9 +1006,53 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     function stopAlarmAndVoice() {
       if (beepInterval) { clearInterval(beepInterval); beepInterval = null; }
       if (voiceAlertRepeatTimer) { clearInterval(voiceAlertRepeatTimer); voiceAlertRepeatTimer = null; }
+      if (callRingbackTimer) { clearInterval(callRingbackTimer); callRingbackTimer = null; }
+      if (callSecondsTimer) { clearInterval(callSecondsTimer); callSecondsTimer = null; }
       try {
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       } catch (_) {}
+    }
+
+    // Standard 400Hz + 425Hz Outgoing Telephone Ringback Tone so user hears real call dialing immediately!
+    function playOutgoingPhoneRingbackBurst() {
+      try {
+        unlockAudioAndSpeech();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc1.type = "sine";
+        osc2.type = "sine";
+        osc1.frequency.setValueAtTime(400, now);
+        osc2.frequency.setValueAtTime(425, now);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 1.18);
+        osc2.stop(now + 1.18);
+      } catch (_) {}
+    }
+
+    function startOutgoingCallRingbackAndTimer(famName) {
+      if (callRingbackTimer) clearInterval(callRingbackTimer);
+      if (callSecondsTimer) clearInterval(callSecondsTimer);
+      callElapsedSec = 0;
+      playOutgoingPhoneRingbackBurst();
+      callRingbackTimer = setInterval(playOutgoingPhoneRingbackBurst, 3200);
+      callSecondsTimer = setInterval(() => {
+        callElapsedSec += 1;
+        const mm = String(Math.floor(callElapsedSec / 60)).padStart(2, "0");
+        const ss = String(callElapsedSec % 60).padStart(2, "0");
+        const statusEl = document.getElementById("autoCallStatusLine");
+        if (statusEl) {
+          statusEl.textContent = `AUTOMATIC CALL TO ${famName.toUpperCase()} • ${mm}:${ss}`;
+        }
+      }, 1000);
     }
 
     // ==================== HANDS-FREE VOICE RECOGNITION (SPEECH + OPEN-SOURCE WHISPER) ====================
@@ -1035,6 +1187,76 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       });
     }
 
+    // ==================== STEP 1: QUICK-SHARE STYLE "OPEN LOCATION" PROMPT BEFORE DRIVING ====================
+    function requestLocationThenStartDriving() {
+      unlockAudioAndSpeech();
+      refreshHomeLabels();
+      if (!driveLocationTurnedOn) {
+        const btn = document.getElementById("btnTurnOnLocConfirm");
+        btn.textContent = "📍 Turn On Location";
+        btn.disabled = false;
+        document.getElementById("locationPromptOverlay").classList.add("show");
+        playTone("soft");
+        return;
+      }
+      startAutomatedDriving();
+    }
+
+    function cancelLocationPrompt() {
+      document.getElementById("locationPromptOverlay").classList.remove("show");
+    }
+
+    function confirmTurnOnLocationAndDrive() {
+      unlockAudioAndSpeech();
+      const btn = document.getElementById("btnTurnOnLocConfirm");
+      btn.textContent = "📍 Turning On GPS...";
+      btn.disabled = true;
+
+      const proceedToDrive = (gpsExact) => {
+        driveLocationTurnedOn = true;
+        document.getElementById("locationPromptOverlay").classList.remove("show");
+        const locChip = document.getElementById("locLiveChip");
+        if (locChip) {
+          locChip.textContent = gpsExact
+            ? `📍 GPS ON (${currentLat.toFixed(3)}, ${currentLng.toFixed(3)})`
+            : "📍 Location ON";
+        }
+        startAutomatedDriving();
+      };
+
+      if ("geolocation" in navigator) {
+        let settled = false;
+        const safetyTimer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            proceedToDrive(false);
+          }
+        }, 3800);
+
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(safetyTimer);
+            currentLat = pos.coords.latitude;
+            currentLng = pos.coords.longitude;
+            lastWeatherFetchMs = 0;
+            fetchLiveSkyPrediction(currentLat, currentLng);
+            proceedToDrive(true);
+          },
+          () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(safetyTimer);
+            proceedToDrive(false);
+          },
+          { enableHighAccuracy: true, timeout: 3500, maximumAge: 0 }
+        );
+      } else {
+        proceedToDrive(false);
+      }
+    }
+
     // ==================== 5-HOUR BATTERY-OPTIMIZED AUTOMATED DRIVING ====================
     async function startAutomatedDriving() {
       unlockAudioAndSpeech();
@@ -1067,13 +1289,17 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           (pos) => {
             currentLat = pos.coords.latitude;
             currentLng = pos.coords.longitude;
+            const locChip = document.getElementById("locLiveChip");
+            if (locChip) {
+              locChip.textContent = `📍 GPS ON (${currentLat.toFixed(3)}, ${currentLng.toFixed(3)})`;
+            }
             if (pos.coords.speed !== null && !isNaN(pos.coords.speed)) {
               currentSpeedKmh = Math.max(0, Math.round(pos.coords.speed * 3.6));
               document.getElementById("liveSpeedVal").textContent = currentSpeedKmh;
             }
           },
           () => {},
-          { enableHighAccuracy: false, maximumAge: 5000 } // Battery-friendly GPS polling
+          { enableHighAccuracy: true, maximumAge: 4000 }
         );
       }
 
@@ -1110,6 +1336,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
     function stopAutomatedDriving() {
       isMonitoring = false;
+      driveLocationTurnedOn = false;
       if (visionTimerId) { clearTimeout(visionTimerId); visionTimerId = null; }
       stopAlarmAndVoice();
       stopHandsFreeVoiceRecognition();
@@ -1535,8 +1762,16 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       startAlarmAndBeAlertVoice("wake");
       if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
 
-      let countdown = isNightEnvironment ? 8 : 10;
+      // Strict 10-Second Unresponsive Rule -> Zero-Touch Auto Family Call + Live Location!
+      let countdown = 10;
+      const famName = document.getElementById("inpFamilyName").value.trim() || "Emergency Family Contact";
+      const famPhone = document.getElementById("inpFamilyPhone").value.trim() || "112";
       document.getElementById("wakeCountdownTxt").textContent = countdown;
+      const subEl = document.getElementById("wakeAutoCallSubTxt");
+      if (subEl) {
+        subEl.innerHTML =
+          `<b>Open your eyes</b> or say <b>"I am awake"</b> within <b>10 seconds</b> — otherwise an automatic call &amp; live location will go straight to <b>${famName} (${famPhone})</b> without any touch.`;
+      }
 
       apiCall("POST", "/api/jev/evaluate", {
         trip_id: currentTripId,
@@ -1619,51 +1854,72 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       wakeModalOpen = false;
       sosModalOpen = true;
       stopAlarmAndVoice();
-      speakVoiceAlert("Emergency SOS activated. Calling your family now.");
-      playTone("wake");
-      document.getElementById("wakeOverlay").classList.remove("show");
-      document.getElementById("phoneFrame").classList.add("sos-flash");
-      document.getElementById("sosOverlay").classList.add("show");
 
-      const famName = document.getElementById("inpFamilyName").value.trim() || "Family";
+      const myPhone = document.getElementById("inpDriverPhone").value.trim() || "9876543210";
+      const famName = document.getElementById("inpFamilyName").value.trim() || "Emergency Family Contact";
       const famPhone = document.getElementById("inpFamilyPhone").value.trim() || "112";
+      const cleanFamPhone = famPhone.replace(/[^\d+]/g, "") || "112";
       const vehicle = document.getElementById("inpVehicle").value.trim() || "Car";
       let mapUrl = `https://www.google.com/maps?q=${currentLat.toFixed(6)},${currentLng.toFixed(6)}`;
 
+      document.getElementById("wakeOverlay").classList.remove("show");
+      document.getElementById("phoneFrame").classList.add("sos-flash");
+      document.getElementById("sosOverlay").classList.add("show");
+      if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 800]);
+
+      // 1) Immediately show & announce Zero-Touch Automatic Outgoing Call + Location Transfer
+      populateSosScreen(myPhone, famName, cleanFamPhone, vehicle, mapUrl, true);
+      speakVoiceAlert(`No response for ten seconds. Automatically calling ${famName} and sending your live location.`);
+      startOutgoingCallRingbackAndTimer(famName);
+
+      // 2) Zero-Touch Direct Dial Trigger (opens phone dialer / Windows Phone Link automatically without touching!)
+      fireZeroTouchOutgoingCall(cleanFamPhone);
+
+      // 3) Sync SOS & Live Location Transfer to backend in parallel
       if (activeAlertId) {
         const res = await apiCall("POST", `/api/jev/${activeAlertId}/escalate-sos`, {
           latitude: currentLat,
           longitude: currentLng,
           speed_kmh: currentSpeedKmh
         });
-        if (res && res.live_tracking_url) mapUrl = res.live_tracking_url;
+        if (res && res.live_tracking_url) {
+          mapUrl = res.live_tracking_url;
+          document.getElementById("sosLiveMapAnchor").href = mapUrl;
+        }
       } else {
         const res = await apiCall("POST", "/api/sos/trigger", {
           trip_id: currentTripId,
-          incident_type: "sleep_unresponsive",
+          incident_type: "sleep_unresponsive_10s_auto_call",
           latitude: currentLat,
           longitude: currentLng,
           speed_kmh: currentSpeedKmh
         });
-        if (res && res.live_tracking_url) mapUrl = res.live_tracking_url;
+        if (res && res.live_tracking_url) {
+          mapUrl = res.live_tracking_url;
+          document.getElementById("sosLiveMapAnchor").href = mapUrl;
+        }
       }
-
-      populateSosScreen(famName, famPhone, vehicle, mapUrl);
     }
 
     async function triggerImmediateSos(kind) {
       sosModalOpen = true;
+      stopAlarmAndVoice();
       document.getElementById("topBar").classList.add("light-fg");
       document.getElementById("phoneFrame").classList.add("sos-flash");
       document.getElementById("sosOverlay").classList.add("show");
-      speakVoiceAlert("Emergency SOS activated.");
-      playTone("wake");
 
       await syncAccountSilently();
-      const famName = document.getElementById("inpFamilyName").value.trim() || "Family";
+      const myPhone = document.getElementById("inpDriverPhone").value.trim() || "9876543210";
+      const famName = document.getElementById("inpFamilyName").value.trim() || "Emergency Family Contact";
       const famPhone = document.getElementById("inpFamilyPhone").value.trim() || "112";
+      const cleanFamPhone = famPhone.replace(/[^\d+]/g, "") || "112";
       const vehicle = document.getElementById("inpVehicle").value.trim() || "Car";
       let mapUrl = `https://www.google.com/maps?q=${currentLat.toFixed(6)},${currentLng.toFixed(6)}`;
+
+      populateSosScreen(myPhone, famName, cleanFamPhone, vehicle, mapUrl, true);
+      speakVoiceAlert(`Emergency activated. Calling ${famName} and sharing live location.`);
+      startOutgoingCallRingbackAndTimer(famName);
+      fireZeroTouchOutgoingCall(cleanFamPhone);
 
       const res = await apiCall("POST", "/api/sos/trigger", {
         trip_id: currentTripId,
@@ -1672,21 +1928,32 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         longitude: currentLng,
         speed_kmh: currentSpeedKmh
       });
-      if (res && res.live_tracking_url) mapUrl = res.live_tracking_url;
-
-      populateSosScreen(famName, famPhone, vehicle, mapUrl);
+      if (res && res.live_tracking_url) {
+        mapUrl = res.live_tracking_url;
+        document.getElementById("sosLiveMapAnchor").href = mapUrl;
+      }
     }
 
-    function populateSosScreen(famName, famPhone, vehicle, mapUrl) {
+    function fireZeroTouchOutgoingCall(cleanPhone) {
+      try {
+        const trigger = document.getElementById("zeroTouchTelTrigger");
+        if (trigger) {
+          trigger.href = `tel:${cleanPhone}`;
+          trigger.click();
+        }
+      } catch (_) {}
+    }
+
+    function populateSosScreen(myPhone, famName, famPhone, vehicle, mapUrl, autoTriggered = true) {
+      document.getElementById("autoCallTargetTitle").textContent = `Calling ${famName}...`;
+      document.getElementById("autoCallFromToLine").textContent = `From: ${myPhone} ➔ To: ${famPhone}`;
       document.getElementById("sosInfoCard").innerHTML =
-        `👤 <b>Contacting:</b> ${famName} (${famPhone})<br/>` +
-        `🚗 <b>Vehicle:</b> ${vehicle}<br/>` +
-        `📍 <b>Location:</b> ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)}`;
+        `✅ <b>Call Mode:</b> ${autoTriggered ? "Zero-Touch Automatic Direct Call" : "Emergency Call"}<br/>` +
+        `📲 <b>Forwarding:</b> ${myPhone} ➔ ${famName} (${famPhone})<br/>` +
+        `📍 <b>Live Location Sent:</b> ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)}<br/>` +
+        `🚗 <b>Vehicle:</b> ${vehicle}`;
       document.getElementById("autoCallFamilyAnchor").href = `tel:${famPhone}`;
       document.getElementById("sosLiveMapAnchor").href = mapUrl;
-      if (/Android|iPhone/i.test(navigator.userAgent)) {
-        window.location.href = `tel:${famPhone}`;
-      }
     }
 
     function dismissSosAndResume() {

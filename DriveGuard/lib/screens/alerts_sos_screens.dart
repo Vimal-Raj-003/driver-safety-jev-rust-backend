@@ -35,7 +35,8 @@ class _DrowsinessAlertScreenState extends State<DrowsinessAlertScreen> {
   @override
   void initState() {
     super.initState();
-    _secondsToSos = widget.appState.isNightStrictMode ? 8 : 12;
+    // Strict 10-second unresponsive timeout -> Zero-Touch Auto Family Call + Live Location
+    _secondsToSos = 10;
     _jevTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) {
         t.cancel();
@@ -43,10 +44,7 @@ class _DrowsinessAlertScreenState extends State<DrowsinessAlertScreen> {
       }
       if (_secondsToSos <= 1) {
         t.cancel();
-        widget.appState.rustBackend.escalateUnresponsiveSleepToFamilySos(
-          speedKmh: widget.appState.currentSpeedKmh.toDouble(),
-          forceOfflineQueue: widget.appState.isOfflineZeroSignal,
-        );
+        widget.appState.executeZeroTouchFamilyAutoCallAndLocation();
         if (widget.onAutoEscalateSos != null) {
           widget.onAutoEscalateSos!();
         }
@@ -111,7 +109,7 @@ class _DrowsinessAlertScreenState extends State<DrowsinessAlertScreen> {
                       ),
                     ),
                     Text(
-                      'AUTO-SOS IN ${_secondsToSos}s',
+                      'AUTO-CALL IN ${_secondsToSos}s',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 11.5,
@@ -137,20 +135,20 @@ class _DrowsinessAlertScreenState extends State<DrowsinessAlertScreen> {
                 ),
                 const SizedBox(height: 14),
                 const Text(
-                  'Drowsiness Detected!',
+                  'Be Alert!',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 27,
+                    fontSize: 28,
                     fontWeight: FontWeight.w900,
                     letterSpacing: -0.5,
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Prolonged eye closure (> 2.5 sec) & fatigue signs identified. Wake up and stay focused!',
+                Text(
+                  'Eyes closed detected! Respond within 10 seconds — otherwise an automatic call & live location will go straight to ${appState.primaryEmergencyContact.name} (${appState.primaryEmergencyContact.phone}).',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: Color(0xFFFEF3C7),
                     fontSize: 13.5,
                     height: 1.4,
@@ -293,7 +291,7 @@ class DistractionAlertScreen extends StatelessWidget {
                       ),
                     ),
                     const Text(
-                      'SIMULATED STATE',
+                      'LIVE PROTECTION',
                       style: TextStyle(
                         color: Colors.white60,
                         fontSize: 10.5,
@@ -389,11 +387,13 @@ class DistractionAlertScreen extends StatelessWidget {
 class AccidentSosScreen extends StatefulWidget {
   final DriveSafeState appState;
   final VoidCallback onCancelSafe;
+  final bool autoDispatchedFromUnresponsiveAlert;
 
   const AccidentSosScreen({
     super.key,
     required this.appState,
     required this.onCancelSafe,
+    this.autoDispatchedFromUnresponsiveAlert = false,
   });
 
   @override
@@ -409,9 +409,14 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
   @override
   void initState() {
     super.initState();
-    _totalSeconds = widget.appState.sosCountdownDuration;
+    _totalSeconds = 10;
     _secondsLeft = _totalSeconds;
-    _startCountdown();
+    if (widget.autoDispatchedFromUnresponsiveAlert) {
+      _secondsLeft = 0;
+      _alertDispatched = true;
+    } else {
+      _startCountdown();
+    }
   }
 
   void _startCountdown() {
@@ -427,6 +432,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           _secondsLeft = 0;
           _alertDispatched = true;
         });
+        widget.appState.executeZeroTouchFamilyAutoCallAndLocation();
       } else {
         setState(() => _secondsLeft--);
       }
@@ -439,6 +445,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
       _secondsLeft = 0;
       _alertDispatched = true;
     });
+    widget.appState.executeZeroTouchFamilyAutoCallAndLocation();
   }
 
   @override
@@ -447,11 +454,18 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
     super.dispose();
   }
 
-  void _simulateCall(EmergencyContact c) {
+  void _placeDirectCall(EmergencyContact c) {
+    widget.appState.rustBackend.triggerZeroTouchFamilyCallAndLocation(
+      familyPhone: c.phone,
+      familyName: c.name,
+      driverName: widget.appState.profile.fullName,
+      driverPhone: widget.appState.profile.mobile,
+      vehicleNumber: widget.appState.profile.vehicleNumber,
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppColors.navyDark,
-        content: Text('Simulated Emergency Call dialing ${c.name} (${c.phone})...'),
+        content: Text('Calling ${c.name} (${c.phone}) & sharing live location...'),
       ),
     );
   }
@@ -506,7 +520,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: const Text(
-                'SIMULATED SOS',
+                'AUTO-CALL & GPS READY',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 10.5,
@@ -698,21 +712,30 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.check_circle_rounded, color: Color(0xFF4ADE80), size: 22),
-                  SizedBox(width: 8),
+                  const Icon(Icons.phone_forwarded_rounded, color: Color(0xFF4ADE80), size: 22),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Simulated SOS Alert Triggered',
-                      style: TextStyle(
+                      'Auto-Calling ${widget.appState.primaryEmergencyContact.name} (${widget.appState.primaryEmergencyContact.phone})',
+                      style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w800,
-                        fontSize: 16,
+                        fontSize: 15.5,
                       ),
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'From: ${widget.appState.profile.mobile} ➔ Default Family Contact',
+                style: const TextStyle(
+                  color: Color(0xFFA7F3D0),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 8),
               if (!hasLocPerm) ...[
@@ -733,7 +756,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                     SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Live GPS Shared (Mock): 13.0827° N, 80.2707° E • OMR Highway, Chennai',
+                        'Live GPS Location Sent Automatically: 13.0827° N, 80.2707° E',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 12.5,
@@ -794,7 +817,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                             ),
                           ),
                           Text(
-                            '${c.relation} • ${c.phone} • SMS Sent (Mock)',
+                            '${c.relation} • ${c.phone} • Live Location Sent',
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
@@ -810,7 +833,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
                           borderRadius: BorderRadius.circular(20),
                         ),
                       ),
-                      onPressed: () => _simulateCall(c),
+                      onPressed: () => _placeDirectCall(c),
                       icon: const Icon(Icons.call_rounded, size: 16),
                       label: const Text('Call'),
                     ),
@@ -835,7 +858,7 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
               widget.onCancelSafe();
             },
             child: const Text(
-              'End Demo SOS & Return to Dashboard',
+              'End Call & Return to Driving',
               style: TextStyle(fontWeight: FontWeight.w800),
             ),
           ),

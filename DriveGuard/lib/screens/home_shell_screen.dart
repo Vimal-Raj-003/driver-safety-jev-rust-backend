@@ -41,7 +41,144 @@ class HomeShellScreenState extends State<HomeShellScreen> {
     setState(() => _currentTab = tabIndex);
   }
 
-  void openDrivingMode({int initialTabIndex = 0}) {
+  Future<void> openDrivingMode({int initialTabIndex = 0}) async {
+    if (!widget.appState.sessionLocationConfirmed) {
+      final turnedOn = await _showQuickShareOpenLocationPrompt();
+      if (turnedOn != true || !mounted) return;
+    }
+    _pushDrivingModeScreen(initialTabIndex: initialTabIndex);
+  }
+
+  Future<bool?> _showQuickShareOpenLocationPrompt() {
+    final primary = widget.appState.primaryEmergencyContact;
+    final myPhone = widget.appState.profile.mobile;
+    return showModalBottomSheet<bool>(
+      context: context,
+      isDismissible: false,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: 60,
+                height: 60,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFEAF3FF),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.location_on_rounded,
+                  color: AppColors.primaryBlue,
+                  size: 32,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Open Location',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.navyDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Turn on device location before driving. If an alert sounds and you do not respond within 10 seconds, your live location and automatic call will go straight to your Emergency Family Contact.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  'From: $myPhone ➔ ${primary.name} (${primary.phone})',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyDark,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        child: const Text(
+                          'Not Now',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryBlue,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        onPressed: () async {
+                          await widget.appState.confirmSessionLocationOn();
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        },
+                        icon: const Icon(Icons.my_location_rounded, size: 18),
+                        label: const Text(
+                          'Turn On Location',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _pushDrivingModeScreen({int initialTabIndex = 0}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (ctx) => DrivingModeScreen(
@@ -87,7 +224,7 @@ class HomeShellScreenState extends State<HomeShellScreen> {
           },
           onAutoEscalateSos: () {
             Navigator.pop(ctx);
-            openAccidentSos();
+            openAccidentSos(autoDispatchedFromUnresponsiveAlert: true);
           },
         ),
       ),
@@ -106,12 +243,13 @@ class HomeShellScreenState extends State<HomeShellScreen> {
     );
   }
 
-  void openAccidentSos() {
+  void openAccidentSos({bool autoDispatchedFromUnresponsiveAlert = false}) {
     widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.accident);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (ctx) => AccidentSosScreen(
           appState: widget.appState,
+          autoDispatchedFromUnresponsiveAlert: autoDispatchedFromUnresponsiveAlert,
           onCancelSafe: () => Navigator.pop(ctx),
         ),
       ),

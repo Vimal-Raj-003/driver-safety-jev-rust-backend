@@ -46,9 +46,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       position: relative;
       transition: box-shadow 0.35s ease, border-color 0.35s ease;
     }
+    /* Warm 2700K Amber Fill-Light (Zero blue spike -> prevents purple glare on Blue-Cut / Anti-Glare specs!) */
     .phone.night-glow {
-      box-shadow: 0 22px 55px rgba(15, 30, 54, 0.45), inset 0 0 34px 12px rgba(255, 220, 160, 0.85), 0 0 36px rgba(251, 191, 36, 0.55);
-      border-color: #FBBF24;
+      box-shadow: 0 22px 55px rgba(15, 30, 54, 0.45), inset 0 0 36px 13px rgba(255, 183, 77, 0.86), 0 0 36px rgba(245, 158, 11, 0.55);
+      border-color: #F59E0B;
     }
     .phone.sos-flash {
       animation: emergencyPulse 0.4s infinite;
@@ -578,18 +579,24 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let currentLng = 80.2707;
     let currentSpeedKmh = 0;
 
-    // Background Stealth Eye & Head Tracking State
+    // Background Stealth Eye, Glare, Tunnel, Shake & Sunglasses State
     let openEyeBaselineEar = 0.28;
     let calibrationSamples = [];
     let lastFaceSeenMs = 0;
     let useBacklightBoost = false;
+    let hasHeadlightGlareSpike = false;
+    let prevFaceLuma = 110;
+    let isStreetlightFlicker = false;
+    let earRingBuffer = [];
+    let blinkRingBuffer = [];
 
     let eyesClosedStartMs = null;
     let eyesOpenRecoveryStartMs = null;
     let headTurnStartMs = null;
+    let headNodStartMs = null;
     let yawnStartMs = null;
     let lastKnownYawDeg = 0;
-    let isEyeDroopingBurst = false; // 5-Hour Battery Saver: 10 FPS cruise -> 22 FPS burst when eyelids droop!
+    let isEyeDroopingBurst = false;
 
     let isNightEnvironment = false;
     let autoPredictedLabel = "Day";
@@ -618,7 +625,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     const procCanvas = document.createElement("canvas");
     procCanvas.width = 480;
     procCanvas.height = 360;
-    const procCtx = procCanvas.getContext("2d", { willReadFrequently: false });
+    const procCtx = procCanvas.getContext("2d", { willReadFrequently: true });
 
     const brightnessCanvas = document.createElement("canvas");
     brightnessCanvas.width = 32;
@@ -1162,27 +1169,113 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       return mh / mw;
     }
 
+    // 3-Frame Median Filter eliminates pothole / speed-breaker phone mount vibration spikes!
+    function median3(buf, nextVal) {
+      buf.push(nextVal);
+      if (buf.length > 3) buf.shift();
+      if (buf.length < 3) return nextVal;
+      const sorted = [...buf].sort((a, b) => a - b);
+      return sorted[1];
+    }
+
+    // Samples local pixel luma & peak glare (>= 215) directly on Left or Right Eyeglass Lens patch
+    function sampleEyeLensOptics(imgData, w, h, centerPt) {
+      const cx = Math.round(centerPt.x * w);
+      const cy = Math.round(centerPt.y * h);
+      let maxPx = 0;
+      let sumPx = 0;
+      let count = 0;
+      for (let dy = -6; dy <= 6; dy += 2) {
+        const py = cy + dy;
+        if (py < 0 || py >= h) continue;
+        for (let dx = -9; dx <= 9; dx += 2) {
+          const px = cx + dx;
+          if (px < 0 || px >= w) continue;
+          const idx = (py * w + px) * 4;
+          const luma = (imgData[idx] * 77 + imgData[idx + 1] * 150 + imgData[idx + 2] * 29) >> 8;
+          if (luma > maxPx) maxPx = luma;
+          sumPx += luma;
+          count++;
+        }
+      }
+      return { maxPx, meanPx: count > 0 ? (sumPx / count) : 100 };
+    }
+
+    // Pixel-level Specular High-Beam Glare Clamping (>= 215 soft-knee clamp) + Tunnel/Night Shadow Lift!
+    function buildGlareClampedAndShadowBoostedFrame(video) {
+      const w = procCanvas.width;
+      const h = procCanvas.height;
+      procCtx.filter = "none";
+      procCtx.drawImage(video, 0, 0, w, h);
+
+      if (!useBacklightBoost && !hasHeadlightGlareSpike) return procCanvas;
+
+      // Process central driver face & eyeglasses band (x: 15%..85%, y: 12%..85%) for ultra-low CPU load
+      const rx = Math.floor(w * 0.15);
+      const ry = Math.floor(h * 0.12);
+      const rw = Math.floor(w * 0.70);
+      const rh = Math.floor(h * 0.73);
+      const frame = procCtx.getImageData(rx, ry, rw, rh);
+      const d = frame.data;
+
+      for (let i = 0; i < d.length; i += 4) {
+        let r = d[i], g = d[i + 1], b = d[i + 2];
+        const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+
+        if (mx >= 210) {
+          // Oncoming vehicle high-beam glare spot on specs: soft-knee clamp specular spike!
+          const target = 182 + ((mx - 210) * 0.32);
+          const ratio = target / (mx || 1);
+          d[i] = r * ratio;
+          d[i + 1] = g * ratio;
+          d[i + 2] = b * ratio;
+        } else if (useBacklightBoost && mx < 115) {
+          // Tunnel / Night / Backlight shadow recovery for dark eyelids behind specs
+          const lift = 1.32;
+          d[i] = Math.min(205, r * lift + 8);
+          d[i + 1] = Math.min(205, g * lift + 8);
+          d[i + 2] = Math.min(205, b * lift + 8);
+        }
+      }
+      procCtx.putImageData(frame, rx, ry);
+      return procCanvas;
+    }
+
+    // Fast 250ms Lighting, Daytime-Tunnel, Streetlight-Flicker & High-Beam Glare Detector!
     function evaluateBacklightSilently(video, nowMs) {
-      if (nowMs - lastFrameBrightnessCheckMs < 2000) return;
+      if (nowMs - lastFrameBrightnessCheckMs < 250) return;
       lastFrameBrightnessCheckMs = nowMs;
       try {
         brightnessCtx.drawImage(video, 0, 0, 32, 24);
         const pixels = brightnessCtx.getImageData(0, 0, 32, 24).data;
         let topBgSum = 0, topCount = 0;
         let centerFaceSum = 0, centerCount = 0;
+        let facePeakPx = 0;
         for (let y = 0; y < 24; y++) {
           for (let x = 0; x < 32; x++) {
             const idx = (y * 32 + x) * 4;
             const luma = pixels[idx] * 0.299 + pixels[idx + 1] * 0.587 + pixels[idx + 2] * 0.114;
             if (y < 7) { topBgSum += luma; topCount++; }
-            else if (y >= 8 && y <= 20 && x >= 8 && x <= 24) { centerFaceSum += luma; centerCount++; }
+            else if (y >= 7 && y <= 20 && x >= 8 && x <= 24) {
+              centerFaceSum += luma;
+              centerCount++;
+              if (luma > facePeakPx) facePeakPx = luma;
+            }
           }
         }
         const topLuma = topBgSum / (topCount || 1);
         const faceLuma = centerFaceSum / (centerCount || 1);
-        useBacklightBoost = (faceLuma < 105) || (topLuma - faceLuma > 55);
+
+        // Streetlight strobe guard: freeze baseline calibration during sudden passing light flashes
+        isStreetlightFlicker = Math.abs(faceLuma - prevFaceLuma) > 34;
+        prevFaceLuma = faceLuma;
+
+        // Instant tunnel / underpass / backlight shadow boost + oncoming high-beam spike flag
+        useBacklightBoost = (faceLuma < 108) || (topLuma - faceLuma > 52);
+        hasHeadlightGlareSpike = facePeakPx >= 215 && faceLuma < 155;
+
         updateAutomaticDayNightPrediction();
-        document.getElementById("phoneFrame").classList.toggle("night-glow", isNightEnvironment && faceLuma < 52);
+        document.getElementById("phoneFrame").classList.toggle("night-glow", isNightEnvironment && faceLuma < 54);
       } catch (_) {}
     }
 
@@ -1205,10 +1298,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         evaluateBacklightSilently(video, nowMs);
 
         let detectSource = video;
-        if (useBacklightBoost) {
-          procCtx.filter = "brightness(1.36) contrast(1.22)";
-          procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
-          detectSource = procCanvas;
+        if (useBacklightBoost || hasHeadlightGlareSpike) {
+          detectSource = buildGlareClampedAndShadowBoostedFrame(video);
         }
 
         const result = faceLandmarker.detectForVideo(detectSource, nowMs);
@@ -1248,24 +1339,82 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               else if (cat.categoryName === "jawOpen") jawOpen = cat.score;
             }
           }
-          let effectiveBlink = (blinkLeft + blinkRight) * 0.5;
-          if (yawDeg > 16) effectiveBlink = blinkRight * 0.75 + blinkLeft * 0.25;
-          else if (yawDeg < -16) effectiveBlink = blinkLeft * 0.75 + blinkRight * 0.25;
 
-          const rawEar = computeAngleAwareEar(lm, yawDeg);
+          // Sample per-lens headlight reflection & dark sunglasses occlusion directly from raw frame!
+          procCtx.filter = "none";
+          procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
+          const rawPixels = procCtx.getImageData(0, 0, procCanvas.width, procCanvas.height).data;
+          const leftCenter = { x: (lm[33].x + lm[133].x) * 0.5, y: (lm[159].y + lm[145].y) * 0.5 };
+          const rightCenter = { x: (lm[362].x + lm[263].x) * 0.5, y: (lm[386].y + lm[374].y) * 0.5 };
+          const leftOptics = sampleEyeLensOptics(rawPixels, procCanvas.width, procCanvas.height, leftCenter);
+          const rightOptics = sampleEyeLensOptics(rawPixels, procCanvas.width, procCanvas.height, rightCenter);
+
+          const leftGlare = leftOptics.maxPx >= 215;
+          const rightGlare = rightOptics.maxPx >= 215;
+          // Dark mirror sunglasses check: eye lens patches very dark (< 28) while rest of face is bright (> 92)
+          const darkSunglassesLikely =
+            prevFaceLuma > 92 && leftOptics.meanPx < 28 && rightOptics.meanPx < 28;
+          const bothEyesBlockedByGlareOrShades = (leftGlare && rightGlare) || darkSunglassesLikely;
+
+          const leftEar = computeSingleEyeEar(lm, true);
+          const rightEar = computeSingleEyeEar(lm, false);
+
+          // Asymmetric Single-Eye Backup:
+          // 1) If oncoming high-beam hits ONLY left lens -> trust glare-free right eye 90%!
+          // 2) If oncoming high-beam hits ONLY right lens -> trust glare-free left eye 90%!
+          // 3) Otherwise weight by head rotation angle!
+          let rawEffectiveBlink = (blinkLeft + blinkRight) * 0.5;
+          let rawCombinedEar = (leftEar + rightEar) * 0.5;
+          if (leftGlare && !rightGlare) {
+            rawEffectiveBlink = blinkRight * 0.90 + blinkLeft * 0.10;
+            rawCombinedEar = rightEar * 0.90 + leftEar * 0.10;
+          } else if (rightGlare && !leftGlare) {
+            rawEffectiveBlink = blinkLeft * 0.90 + blinkRight * 0.10;
+            rawCombinedEar = leftEar * 0.90 + rightEar * 0.10;
+          } else if (yawDeg > 16) {
+            rawEffectiveBlink = blinkRight * 0.75 + blinkLeft * 0.25;
+            rawCombinedEar = rightEar * 0.75 + leftEar * 0.25;
+          } else if (yawDeg < -16) {
+            rawEffectiveBlink = blinkLeft * 0.75 + blinkRight * 0.25;
+            rawCombinedEar = leftEar * 0.75 + rightEar * 0.25;
+          }
+
+          // 3-Frame Median Filter suppresses bumpy-road / pothole phone-holder shake!
+          const effectiveBlink = median3(blinkRingBuffer, rawEffectiveBlink);
+          const rawEar = median3(earRingBuffer, rawCombinedEar);
           const mar = computeMouthMar(lm);
           const isHeadTurnedSideOrBack = Math.abs(yawDeg) >= 30;
 
-          if (!isHeadTurnedSideOrBack && effectiveBlink < 0.25 && rawEar > 0.16 && calibrationSamples.length < 40) {
+          // Streetlight Flicker Guard: only calibrate baseline during steady lighting (no passing flash!)
+          if (
+            !isHeadTurnedSideOrBack &&
+            !isStreetlightFlicker &&
+            !bothEyesBlockedByGlareOrShades &&
+            effectiveBlink < 0.25 &&
+            rawEar > 0.16 &&
+            calibrationSamples.length < 40
+          ) {
             calibrationSamples.push(rawEar);
             openEyeBaselineEar = calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length;
+          }
+
+          // Backup when BOTH lenses are blinded by high-beam OR dark mirror sunglasses hide eyes:
+          // Track downward Head-Nod Drop (pitch <= -14.5 deg sustained >= 1.0s)!
+          let headNodSleepTriggered = false;
+          if (!isHeadTurnedSideOrBack && pitchDeg <= -14.5) {
+            if (!headNodStartMs) headNodStartMs = nowMs;
+            if ((nowMs - headNodStartMs) >= 1000 && (bothEyesBlockedByGlareOrShades || pitchDeg <= -19.5)) {
+              headNodSleepTriggered = true;
+            }
+          } else {
+            headNodStartMs = null;
           }
 
           const eyesCurrentlyClosed =
             !isHeadTurnedSideOrBack &&
             (effectiveBlink >= 0.44 || rawEar < openEyeBaselineEar * 0.68 || rawEar < 0.17);
 
-          isEyeDroopingBurst = eyesCurrentlyClosed || effectiveBlink >= 0.30;
+          isEyeDroopingBurst = eyesCurrentlyClosed || effectiveBlink >= 0.30 || headNodStartMs !== null;
 
           // CASE A: Head Turned Sideways / Backward (<= 60s safe; > 60s "Be Alert! Watch the Road")
           if (isHeadTurnedSideOrBack) {
@@ -1284,26 +1433,35 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             // CASE B: 1.0-SECOND INSTANT DROWSY EYE-CLOSURE RULE (0.85s at Night; <0.35s blinks ignored!)
             const requiredCloseSec = isNightEnvironment ? 0.85 : 1.0;
 
-            if (eyesCurrentlyClosed) {
+            if (eyesCurrentlyClosed || headNodSleepTriggered) {
               eyesOpenRecoveryStartMs = null;
               if (!eyesClosedStartMs) eyesClosedStartMs = nowMs;
-              const closedSec = (nowMs - eyesClosedStartMs) / 1000;
+              const closedSec = headNodSleepTriggered
+                ? Math.max(requiredCloseSec, (nowMs - (headNodStartMs || nowMs)) / 1000)
+                : (nowMs - eyesClosedStartMs) / 1000;
 
               if (closedSec >= 0.45) {
                 updateBottomPill("#D97706", "Stay Alert");
               }
 
               if (closedSec >= requiredCloseSec && !wakeModalOpen && !sosModalOpen) {
-                triggerAutomatedWakeAlarm(closedSec, rawEar, pitchDeg);
+                triggerAutomatedWakeAlarm(
+                  closedSec,
+                  rawEar,
+                  pitchDeg,
+                  leftOptics.maxPx,
+                  rightOptics.maxPx,
+                  bothEyesBlockedByGlareOrShades
+                );
               }
             } else {
               eyesClosedStartMs = null;
               updateBottomPill("#10B981", "Active");
 
-              // Hands-free wake-up when user opens eyes!
-              if (wakeModalOpen) {
+              // Fast 320ms Hands-Free Auto-Cancel when hand-rub/water-sip clears or driver opens eyes!
+              if (wakeModalOpen && !bothEyesBlockedByGlareOrShades) {
                 if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
-                if ((nowMs - eyesOpenRecoveryStartMs) >= 420) {
+                if ((nowMs - eyesOpenRecoveryStartMs) >= 320) {
                   userConfirmedAwake(rawEar);
                 }
               }
@@ -1364,7 +1522,14 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       txt.style.color = color;
     }
 
-    async function triggerAutomatedWakeAlarm(closedSec, earVal, pitchDeg) {
+    async function triggerAutomatedWakeAlarm(
+      closedSec,
+      earVal,
+      pitchDeg,
+      leftGlarePx = 0,
+      rightGlarePx = 0,
+      bothBlocked = false
+    ) {
       wakeModalOpen = true;
       document.getElementById("wakeOverlay").classList.add("show");
       startAlarmAndBeAlertVoice("wake");
@@ -1381,6 +1546,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         eye_closed_sec: Math.max(1.05, closedSec),
         ear_value: Math.min(0.14, earVal),
         head_pitch_deg: pitchDeg,
+        left_eye_glare_px: Math.round(leftGlarePx),
+        right_eye_glare_px: Math.round(rightGlarePx),
+        both_eyes_occluded_by_glare_or_sunglasses: bothBlocked,
+        head_nod_duration_sec: bothBlocked ? Math.max(1.05, closedSec) : 0.0,
         speed_kmh: currentSpeedKmh,
         ambient_light_lux: isNightEnvironment ? 8.0 : 120.0,
         client_local_hour: new Date().getHours(),

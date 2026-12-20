@@ -29,6 +29,13 @@ pub struct JevEvaluationInput {
     pub speed_kmh: Option<f64>,
     pub ambient_light_lux: Option<f64>,
     pub max_eye_roi_pixel: Option<u8>,
+    /// Per-lens specular headlight reflection intensity (0-255; >= 215 indicates high-beam glare on lens)
+    pub left_eye_glare_px: Option<u8>,
+    pub right_eye_glare_px: Option<u8>,
+    /// True when both eyeglass lenses have extreme glare or dark mirror sunglasses hide eyelids
+    pub both_eyes_occluded_by_glare_or_sunglasses: Option<bool>,
+    /// Duration (seconds) driver's head stayed dropped downward (pitch <= -14 deg)
+    pub head_nod_duration_sec: Option<f64>,
     pub client_local_hour: Option<u32>,
     pub latitude: f64,
     pub longitude: f64,
@@ -174,14 +181,37 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         }
     }
 
-    // Glare Guard check from OpenCV report (max_pixel >= 215)
-    if let Some(max_px) = input.max_eye_roi_pixel {
-        if max_px >= safety.glare_clamp_pixel_guard {
-            matched_rules.push("HEADLIGHT_GLARE_CLAMP_ACTIVE_215".to_string());
-        }
+    // Glare Guard & Asymmetric Eyeglass Reflection Handling (>= 215 pixel intensity)
+    let left_glare = input.left_eye_glare_px.unwrap_or(0);
+    let right_glare = input.right_eye_glare_px.unwrap_or(0);
+    let max_px = input
+        .max_eye_roi_pixel
+        .unwrap_or_else(|| left_glare.max(right_glare));
+    let both_occluded = input
+        .both_eyes_occluded_by_glare_or_sunglasses
+        .unwrap_or(left_glare >= 220 && right_glare >= 220);
+    let nod_sec = input.head_nod_duration_sec.unwrap_or(0.0);
+
+    if max_px >= safety.glare_clamp_pixel_guard {
+        matched_rules.push(format!("HEADLIGHT_GLARE_CLAMP_ACTIVE (px={})", max_px));
+    }
+    if (left_glare >= 215) ^ (right_glare >= 215) {
+        matched_rules.push("ASYMMETRIC_SINGLE_LENS_GLARE_CLEAN_EYE_BACKUP".to_string());
     }
 
     let is_eye_narrow = input.ear_value <= safety.ear_closed_threshold;
+
+    // Backup when BOTH lenses are blinded by oncoming high-beam OR dark mirror sunglasses hide eyes:
+    // Uses sustained Head-Nod Drop (pitch <= -14.0 deg for >= 1.0s) to trigger "Be Alert!" without missing sleep!
+    let glare_or_sunglasses_head_nod_sleep =
+        both_occluded && pitch <= safety.head_pitch_nod_deg && nod_sec >= 1.0;
+    if glare_or_sunglasses_head_nod_sleep {
+        matched_rules.push(format!(
+            "FULL_GLARE_OR_SUNGLASSES_HEAD_NOD_BACKUP_TRIGGERED (pitch={:.1} deg, {:.2}s)",
+            pitch, nod_sec
+        ));
+        fatigue_score += 75.0;
+    }
 
     let meets_closure_duration =
         is_eye_narrow && input.eye_closed_sec >= safety.eye_closure_alarm_sec;
@@ -223,7 +253,7 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
 
     let final_fatigue = (fatigue_score.round() as i32).clamp(0, 100);
 
-    if meets_closure_duration || severe_head_drop {
+    if meets_closure_duration || severe_head_drop || glare_or_sunglasses_head_nod_sleep {
         JevVerificationResult {
             jev_decision: "TRIGGER_BEEP_ALARM".to_string(),
             loop_state: "ALARM_RINGING".to_string(),

@@ -164,6 +164,59 @@ def main():
     assert turn_65["verification"]["beep_alarm"]["trigger_beep_alarm"] is True
     print("Head-Turn >60s Turn-Forward Alarm Passed:", turn_65["verification"]["beep_alarm"]["screen_wake_prompt"])
 
+    print("\n=== 4D. NIGHT SINGLE-LENS HIGH-BEAM GLARE (Left=245 glare, Right=95 clean -> 1.05s Sleep Caught!) ===")
+    _, glare_single = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.96,
+            "eye_closed_sec": 1.05,
+            "ear_value": 0.08,
+            "left_eye_glare_px": 245,
+            "right_eye_glare_px": 95,
+            "speed_kmh": 72.0,
+            "ambient_light_lux": 6.0,
+            "client_local_hour": 22,
+            "latitude": 11.0202,
+            "longitude": 76.9601,
+        },
+        token=token,
+    )
+    assert glare_single["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    assert any("ASYMMETRIC_SINGLE_LENS_GLARE_CLEAN_EYE_BACKUP" in r for r in glare_single["verification"]["matched_rules"])
+    print("Single-Lens High-Beam Glare Backup Passed:", glare_single["verification"]["matched_rules"])
+
+    print("\n=== 4E. FULL DUAL-LENS GLARE / DARK MIRROR SUNGLASSES (False Open EAR=0.35, Head-Nod -16.8 deg 1.2s -> Caught!) ===")
+    _, shades_backup = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.93,
+            "eye_closed_sec": 0.0,
+            "ear_value": 0.35,
+            "left_eye_glare_px": 248,
+            "right_eye_glare_px": 242,
+            "both_eyes_occluded_by_glare_or_sunglasses": True,
+            "head_pitch_deg": -16.8,
+            "head_nod_duration_sec": 1.2,
+            "speed_kmh": 68.0,
+            "ambient_light_lux": 5.0,
+            "client_local_hour": 23,
+            "latitude": 11.0206,
+            "longitude": 76.9605,
+        },
+        token=token,
+    )
+    assert shades_backup["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    assert any("FULL_GLARE_OR_SUNGLASSES_HEAD_NOD_BACKUP_TRIGGERED" in r for r in shades_backup["verification"]["matched_rules"])
+    print("Full-Glare / Dark Sunglasses Head-Nod Backup Passed:", shades_backup["verification"]["matched_rules"])
+
     print("\n=== 5. LOOP BRANCH A: DRIVER EYES CLOSED 2.5s -> JEV BEEP ALARM -> DRIVER TURNS OFF & WAKES UP ===")
     _, sleep1 = api_call(
         "POST",

@@ -217,6 +217,82 @@ def main():
     assert any("FULL_GLARE_OR_SUNGLASSES_HEAD_NOD_BACKUP_TRIGGERED" in r for r in shades_backup["verification"]["matched_rules"])
     print("Full-Glare / Dark Sunglasses Head-Nod Backup Passed:", shades_backup["verification"]["matched_rules"])
 
+    print("\n=== 4F. OPEN-EYE MICROSLEEP / DREAM TRANCE (Eyes OPEN EAR=0.33, 0 blinks for 19.5s + Frozen Gaze -> Caught!) ===")
+    _, open_eye_sleep = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.97,
+            "eye_closed_sec": 0.0,
+            "ear_value": 0.33,
+            "no_blink_stare_sec": 19.5,
+            "gaze_frozen": True,
+            "speed_kmh": 76.0,
+            "ambient_light_lux": 115.0,
+            "client_local_hour": 14,
+            "latitude": 11.0207,
+            "longitude": 76.9606,
+        },
+        token=token,
+    )
+    assert open_eye_sleep["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    assert any("OPEN_EYE_MICROSLEEP_ZERO_BLINK_TRANCE" in r for r in open_eye_sleep["verification"]["matched_rules"])
+    print("Open-Eye Microsleep / Trance Caught:", open_eye_sleep["verification"]["matched_rules"])
+
+    print("\n=== 4G. CARDIAC / CHEST-PAIN SYNCOPE (Eyes OPEN EAR=0.31, Mouth Open MAR=0.44 + No Blink 4.2s + Lateral Slump -34 deg -> Caught!) ===")
+    _, cardiac_slump = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.95,
+            "eye_closed_sec": 0.0,
+            "ear_value": 0.31,
+            "mar_value": 0.44,
+            "open_mouth_unblinking_sec": 4.2,
+            "head_roll_deg": -34.0,
+            "lateral_slump_sec": 1.9,
+            "speed_kmh": 64.0,
+            "ambient_light_lux": 110.0,
+            "client_local_hour": 14,
+            "latitude": 11.0208,
+            "longitude": 76.9608,
+        },
+        token=token,
+    )
+    assert cardiac_slump["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    assert any("CARDIAC_OR_SYNCOPAL_DISTRESS_DETECTED" in r for r in cardiac_slump["verification"]["matched_rules"])
+    print("Cardiac / Open-Mouth Unblinking Slump Caught:", cardiac_slump["verification"]["matched_rules"])
+
+    print("\n=== 4H. 360-ANGLE SIDEWAYS SLEEPING (Head angled 44 deg sideways, Near-Eye Closed 1.2s -> Caught, NOT suppressed!) ===")
+    _, side_angle_sleep = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.96,
+            "eye_closed_sec": 1.2,
+            "ear_value": 0.09,
+            "head_yaw_deg": 44.0,
+            "eyes_occluded_by_head_turn": False,
+            "speed_kmh": 70.0,
+            "ambient_light_lux": 110.0,
+            "client_local_hour": 14,
+            "latitude": 11.0209,
+            "longitude": 76.9609,
+        },
+        token=token,
+    )
+    assert side_angle_sleep["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    print("Side-Angle (44 deg) Sleep Caught:", side_angle_sleep["verification"]["jev_decision"])
+
     print("\n=== 5. LOOP BRANCH A: DRIVER EYES CLOSED 2.5s -> JEV BEEP ALARM -> DRIVER TURNS OFF & WAKES UP ===")
     _, sleep1 = api_call(
         "POST",

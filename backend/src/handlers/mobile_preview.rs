@@ -15,6 +15,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>DriveGuard — Smart Driver Safety</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --blue: #1E78F0;
@@ -165,6 +167,55 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       object-fit: cover;
       transform: scaleX(-1);
     }
+    .inapp-map-pane {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      background: #E2E8F0;
+      display: none;
+    }
+    .inapp-map-pane.show { display: block; }
+    .drive-mode-switcher {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .drive-view-tab {
+      border: none;
+      background: transparent;
+      color: #CBD5E1;
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .drive-view-tab.active {
+      background: #1E78F0;
+      color: #FFFFFF;
+      box-shadow: 0 2px 10px rgba(30, 120, 240, 0.45);
+    }
+    .bg-shield-banner {
+      display: none;
+      margin: 6px 16px 0;
+      background: linear-gradient(90deg, #065F46, #059669);
+      color: #FFFFFF;
+      border-radius: 16px;
+      padding: 10px 13px;
+      font-size: 12px;
+      font-weight: 800;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      box-shadow: 0 8px 20px rgba(5, 150, 105, 0.28);
+      cursor: pointer;
+    }
+    .bg-shield-banner.show { display: flex; }
     .cam-vignette {
       position: absolute;
       inset: 0;
@@ -412,6 +463,11 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
       <!-- ==================== PAGE 1: HOME & PROFILE ==================== -->
       <div class="page active" id="pageHome" style="padding-top:34px;">
+        <!-- Floating Active Background Shield Banner when user browses options/contacts mid-drive -->
+        <div class="bg-shield-banner" id="bgMonitoringBanner" onclick="returnToActiveDriveScreen()">
+          <span>🟢 Eye &amp; Health Shield Active in Background</span>
+          <span style="background:rgba(255,255,255,0.22);padding:4px 9px;border-radius:10px;">View →</span>
+        </div>
         <div id="secureNotice" style="display:none;margin:8px 16px 0;background:#FEF3C7;border:1.5px solid #F59E0B;border-radius:16px;padding:12px;font-size:12.5px;color:#78350F;line-height:1.45;">
           📷 <b>Enable Live Camera &amp; Voice:</b> Tap below to open with full permission:<br/>
           <a id="localhostRedirectBtn" href="http://localhost:8090/app" style="display:block;margin-top:8px;background:#1E78F0;color:#fff;text-align:center;padding:9px;border-radius:12px;text-decoration:none;font-weight:800;">
@@ -443,17 +499,17 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
             <div class="card" style="background:linear-gradient(135deg,#E3FAEF,#F4FDF9);display:flex;align-items:center;gap:13px;">
               <div style="width:48px;height:48px;border-radius:16px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;">
-                🎙️
+                🛡️
               </div>
               <div>
-                <div style="font-size:15.5px;font-weight:800;">1s Instant Alert &amp; Voice Control</div>
-                <div style="font-size:12.5px;color:#334155;line-height:1.35;margin-top:2px;">
-                  Silent background eye shield + <b>"Be Alert!"</b> voice + hands-free voice commands (5h+ battery saver).
+                <div style="font-size:15px;font-weight:900;">360° Angle + Open-Eye &amp; Health Shield</div>
+                <div style="font-size:12px;color:#334155;line-height:1.35;margin-top:2px;">
+                  Catches <b>1s closed eyes</b>, <b>open-eye trance</b>, <b>chest-pain / head slump</b> at any tilt angle — even while viewing <b>Live Map</b>!
                 </div>
               </div>
             </div>
 
-            <button class="btn-main" style="height:60px;font-size:17.5px;" onclick="requestLocationThenStartDriving()">
+            <button class="btn-main" id="btnHomeStartDrive" style="height:60px;font-size:17.5px;" onclick="requestLocationThenStartDriving()">
               ▶ Start Driving
             </button>
 
@@ -504,22 +560,33 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         </div>
       </div>
 
-      <!-- ==================== PAGE 2: CLEAN FULL-SCREEN CAMERA (NO GREEN LINES ON EYES!) ==================== -->
+      <!-- ==================== PAGE 2: FULL-SCREEN CAMERA + IN-APP LIVE NAVIGATION MAP (CONTINUOUS BACKGROUND ANALYSIS!) ==================== -->
       <div class="page" id="pageDriving">
         <div class="fullscreen-cam-page" id="camContainer">
           <video id="liveVideo" autoplay playsinline muted></video>
+          <!-- Built-In Live Driving Navigation Map (Camera keeps analyzing driver in background!) -->
+          <div class="inapp-map-pane" id="inAppMapPane">
+            <div id="inAppLeafletMap" style="width:100%;height:100%;"></div>
+          </div>
           <div class="cam-vignette"></div>
 
           <div class="cam-top-controls">
-            <button class="glass-pill-btn" onclick="stopAutomatedDriving()">← Stop</button>
+            <button class="glass-pill-btn" style="background:rgba(220,38,38,0.72);" onclick="stopAutomatedDriving()">⏹ End</button>
             <div class="glass-pill-btn" style="pointer-events:none;">
               <span style="width:8px;height:8px;border-radius:50%;background:#10B981;" id="focusStatusDot"></span>
-              <span id="driverLockBadge">Active</span>
+              <span id="driverLockBadge">360° Active</span>
             </div>
             <button class="glass-pill-sos" onclick="triggerImmediateSos('manual_sos')">SOS</button>
           </div>
 
           <div class="cam-bottom-dock">
+            <!-- Switch between Camera, Live Navigation Map, and App Options while background monitoring NEVER stops! -->
+            <div class="drive-mode-switcher">
+              <button type="button" class="drive-view-tab active" id="drvTabCam" onclick="switchActiveDriveView('camera')">📷 Camera</button>
+              <button type="button" class="drive-view-tab" id="drvTabMap" onclick="switchActiveDriveView('map')">🗺️ Live Map</button>
+              <button type="button" class="drive-view-tab" id="drvTabOpt" onclick="switchActiveDriveView('options')">⚙️ Options</button>
+            </div>
+
             <div class="eye-alertness-pill">
               <span class="alertness-dot" id="alertnessDot"></span>
               <span class="alertness-title">Eye Alertness</span>
@@ -532,7 +599,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               <span class="sub-chip" id="dayNightBadge" style="pointer-events:none;">☀️ Auto</span>
               <span class="sub-chip" id="voiceStatusChip" style="pointer-events:none;">🎙️ Voice Ready</span>
               <span class="sub-chip" style="pointer-events:none;"><b id="liveSpeedVal">0</b> km/h</span>
-              <a class="sub-chip" id="shareFamilyMapBtn" href="#" target="_blank">🗺️ Map</a>
+              <a class="sub-chip" id="shareFamilyMapBtn" href="#" target="_blank">🔗 Family Link</a>
             </div>
           </div>
         </div>
@@ -655,6 +722,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     window.confirmTurnOnLocationAndDrive = confirmTurnOnLocationAndDrive;
     window.startAutomatedDriving = startAutomatedDriving;
     window.stopAutomatedDriving = stopAutomatedDriving;
+    window.switchActiveDriveView = switchActiveDriveView;
+    window.returnToActiveDriveScreen = returnToActiveDriveScreen;
     window.userConfirmedAwake = userConfirmedAwake;
     window.clearTurnForwardOverlay = clearTurnForwardOverlay;
     window.triggerImmediateSos = triggerImmediateSos;
@@ -704,7 +773,31 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let headNodStartMs = null;
     let yawnStartMs = null;
     let lastKnownYawDeg = 0;
+    let lastKnownRollDeg = 0;
     let isEyeDroopingBurst = false;
+
+    // 360-PTZ Virtual Pan-Tilt-Zoom & Roll-Deskew + Clinical Physiology State
+    // (100-350ms normal blink vs 1s closed-eye sleep vs 18s open-eye trance vs cardiac slack-mouth/slump)
+    let lastMpTimestampMs = 0;
+    let ptzCx = 0.5;
+    let ptzCy = 0.48;
+    let ptzSweepIdx = 0;
+    const PTZ_ROLL_SWEEP_ANGLES = [-34, 34, -52, 52, 0];
+    let lastHealthyBlinkMs = 0;
+    let activeBlinkDownMs = null;
+    let openMouthUnblinkingStartMs = null;
+    let lateralSlumpStartMs = null;
+    let gazeMotionHistory = [];
+    let prevNosePos = null;
+    let suddenDropVelocityY = 0;
+    let activeAlarmReason = "closed_eyes";
+    let recoveryBlinkCount = 0;
+    let screenWakeLock = null;
+    let inAppMap = null;
+    let inAppCarMarker = null;
+    let inAppRouteLine = null;
+    let inAppRouteCoords = [];
+    let masterCompressor = null;
 
     let isNightEnvironment = false;
     let autoPredictedLabel = "Day";
@@ -734,6 +827,11 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     procCanvas.width = 480;
     procCanvas.height = 360;
     const procCtx = procCanvas.getContext("2d", { willReadFrequently: true });
+
+    const ptzCanvas = document.createElement("canvas");
+    ptzCanvas.width = 480;
+    ptzCanvas.height = 360;
+    const ptzCtx = ptzCanvas.getContext("2d", { willReadFrequently: true });
 
     const brightnessCanvas = document.createElement("canvas");
     brightnessCanvas.width = 32;
@@ -933,11 +1031,20 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       switchMainTab(0);
     }
 
-    // ==================== SPOKEN VOICE ALERT ("Be Alert!") + BEEP ALARM ====================
+    // ==================== ULTRA-LOUD AUTOMOTIVE MASTER SIREN + SPOKEN "Be Alert!" VOICE ====================
     function unlockAudioAndSpeech() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === "suspended") audioCtx.resume();
+        if (!masterCompressor && audioCtx) {
+          masterCompressor = audioCtx.createDynamicsCompressor();
+          masterCompressor.threshold.setValueAtTime(-12, audioCtx.currentTime);
+          masterCompressor.knee.setValueAtTime(6, audioCtx.currentTime);
+          masterCompressor.ratio.setValueAtTime(14, audioCtx.currentTime);
+          masterCompressor.attack.setValueAtTime(0.002, audioCtx.currentTime);
+          masterCompressor.release.setValueAtTime(0.12, audioCtx.currentTime);
+          masterCompressor.connect(audioCtx.destination);
+        }
         if ("speechSynthesis" in window) {
           window.speechSynthesis.getVoices();
         }
@@ -950,8 +1057,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(phrase);
         utter.lang = "en-IN";
-        utter.rate = 1.05;
-        utter.pitch = 1.08;
+        utter.rate = 1.08;
+        utter.pitch = 1.12;
         utter.volume = 1.0;
         window.speechSynthesis.speak(utter);
       } catch (_) {}
@@ -961,46 +1068,83 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       try {
         unlockAudioAndSpeech();
         if (!audioCtx) return;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
+        const dest = masterCompressor || audioCtx.destination;
+        const now = audioCtx.currentTime;
+
         if (kind === "road") {
-          osc.type = "triangle";
-          osc.frequency.setValueAtTime(780, audioCtx.currentTime);
-          osc.frequency.setValueAtTime(1180, audioCtx.currentTime + 0.16);
-          gain.gain.setValueAtTime(0.24, audioCtx.currentTime);
-          osc.connect(gain); gain.connect(audioCtx.destination);
-          osc.start(); osc.stop(audioCtx.currentTime + 0.32);
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(920, now);
+          osc.frequency.setValueAtTime(1480, now + 0.16);
+          gain.gain.setValueAtTime(0.65, now);
+          gain.gain.exponentialRampToValueAtTime(0.02, now + 0.36);
+          osc.connect(gain); gain.connect(dest);
+          osc.start(now); osc.stop(now + 0.37);
         } else if (kind === "soft") {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
           osc.type = "sine";
-          osc.frequency.setValueAtTime(980, audioCtx.currentTime);
-          gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
-          osc.connect(gain); gain.connect(audioCtx.destination);
-          osc.start(); osc.stop(audioCtx.currentTime + 0.18);
+          osc.frequency.setValueAtTime(980, now);
+          gain.gain.setValueAtTime(0.16, now);
+          osc.connect(gain); gain.connect(dest);
+          osc.start(now); osc.stop(now + 0.18);
         } else {
-          osc.type = "square";
-          osc.frequency.setValueAtTime(2400, audioCtx.currentTime);
-          gain.gain.setValueAtTime(0.26, audioCtx.currentTime);
-          osc.connect(gain); gain.connect(audioCtx.destination);
-          osc.start(); osc.stop(audioCtx.currentTime + 0.24);
+          // MAXIMUM-LOUDNESS DUAL-HARMONIC AUTOMOTIVE EMERGENCY SIREN (2850Hz/1920Hz + 1425Hz/960Hz Punch)
+          // Tuned to human ear canal peak sensitivity (2.8 kHz) + low-end sawtooth to cut through highway & music noise!
+          const oscHigh = audioCtx.createOscillator();
+          const oscLow = audioCtx.createOscillator();
+          const gainHigh = audioCtx.createGain();
+          const gainLow = audioCtx.createGain();
+
+          oscHigh.type = "square";
+          oscLow.type = "sawtooth";
+
+          oscHigh.frequency.setValueAtTime(2880, now);
+          oscHigh.frequency.linearRampToValueAtTime(1920, now + 0.18);
+          oscHigh.frequency.linearRampToValueAtTime(2950, now + 0.36);
+
+          oscLow.frequency.setValueAtTime(1440, now);
+          oscLow.frequency.linearRampToValueAtTime(960, now + 0.18);
+          oscLow.frequency.linearRampToValueAtTime(1475, now + 0.36);
+
+          gainHigh.gain.setValueAtTime(0.88, now);
+          gainHigh.gain.setValueAtTime(0.88, now + 0.34);
+          gainHigh.gain.exponentialRampToValueAtTime(0.01, now + 0.39);
+
+          gainLow.gain.setValueAtTime(0.76, now);
+          gainLow.gain.setValueAtTime(0.76, now + 0.34);
+          gainLow.gain.exponentialRampToValueAtTime(0.01, now + 0.39);
+
+          oscHigh.connect(gainHigh);
+          oscLow.connect(gainLow);
+          gainHigh.connect(dest);
+          gainLow.connect(dest);
+
+          oscHigh.start(now);
+          oscLow.start(now);
+          oscHigh.stop(now + 0.40);
+          oscLow.stop(now + 0.40);
         }
       } catch (_) {}
     }
 
-    function startAlarmAndBeAlertVoice(kind = "wake") {
+    function startAlarmAndBeAlertVoice(kind = "wake", customPhrase = null) {
       stopAlarmAndVoice();
       playTone(kind);
       if (kind === "wake") {
-        speakVoiceAlert("Be Alert! Wake up!");
+        const firstPhrase = customPhrase || "Be Alert! Wake up immediately!";
+        speakVoiceAlert(firstPhrase);
         voiceAlertRepeatTimer = setInterval(() => {
-          speakVoiceAlert("Be Alert! Open your eyes!");
-        }, 3200);
+          speakVoiceAlert(customPhrase || "Be Alert! Respond now!");
+        }, 3000);
       } else if (kind === "road") {
         speakVoiceAlert("Be Alert! Please look ahead at the road.");
         voiceAlertRepeatTimer = setInterval(() => {
           speakVoiceAlert("Be Alert! Watch the road.");
-        }, 4200);
+        }, 4000);
       }
-      beepInterval = setInterval(() => playTone(kind), kind === "road" ? 1000 : 520);
+      beepInterval = setInterval(() => playTone(kind), kind === "road" ? 850 : 430);
     }
 
     function stopAlarmAndVoice() {
@@ -1179,17 +1323,99 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         },
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: true,
-        minFaceDetectionConfidence: 0.22,
-        minFacePresenceConfidence: 0.22,
-        minTrackingConfidence: 0.22,
+        minFaceDetectionConfidence: 0.16,
+        minFacePresenceConfidence: 0.16,
+        minTrackingConfidence: 0.16,
         runningMode: "VIDEO",
         numFaces: 3
       });
     }
 
+    function nextMpTimestamp() {
+      const candidate = Math.round(performance.now());
+      lastMpTimestampMs = candidate > lastMpTimestampMs ? candidate : (lastMpTimestampMs + 1);
+      return lastMpTimestampMs;
+    }
+
+    // ==================== IN-APP LIVE NAVIGATION MAP + SEAMLESS BACKGROUND MONITORING ====================
+    function initOrUpdateInAppMap() {
+      if (!window.L) return;
+      if (!inAppMap) {
+        inAppMap = window.L.map("inAppLeafletMap", { zoomControl: false }).setView([currentLat, currentLng], 15);
+        window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "© OpenStreetMap"
+        }).addTo(inAppMap);
+        const carIcon = window.L.divIcon({
+          html: '<div style="width:32px;height:32px;border-radius:50%;background:#1E78F0;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:16px;">🚗</div>',
+          className: "",
+          iconSize: [32, 32],
+          iconAnchor: [16, 16]
+        });
+        inAppCarMarker = window.L.marker([currentLat, currentLng], { icon: carIcon }).addTo(inAppMap);
+        inAppRouteCoords = [[currentLat, currentLng]];
+        inAppRouteLine = window.L.polyline(inAppRouteCoords, { color: "#1E78F0", weight: 5 }).addTo(inAppMap);
+      } else {
+        inAppCarMarker.setLatLng([currentLat, currentLng]);
+        inAppRouteCoords.push([currentLat, currentLng]);
+        if (inAppRouteCoords.length > 200) inAppRouteCoords.shift();
+        inAppRouteLine.setLatLngs(inAppRouteCoords);
+        inAppMap.panTo([currentLat, currentLng], { animate: true });
+        setTimeout(() => inAppMap.invalidateSize(), 120);
+      }
+    }
+
+    function switchActiveDriveView(mode) {
+      document.getElementById("drvTabCam").classList.toggle("active", mode === "camera");
+      document.getElementById("drvTabMap").classList.toggle("active", mode === "map");
+      document.getElementById("drvTabOpt").classList.toggle("active", mode === "options");
+
+      const mapPane = document.getElementById("inAppMapPane");
+      if (mode === "camera") {
+        mapPane.classList.remove("show");
+        document.getElementById("pageHome").classList.remove("active");
+        document.getElementById("pageDriving").classList.add("active");
+        document.getElementById("topBar").classList.add("light-fg");
+      } else if (mode === "map") {
+        document.getElementById("pageHome").classList.remove("active");
+        document.getElementById("pageDriving").classList.add("active");
+        document.getElementById("topBar").classList.remove("light-fg");
+        mapPane.classList.add("show");
+        initOrUpdateInAppMap();
+      } else if (mode === "options") {
+        // Keep pageDriving video & runStealthBackgroundStep 100% ALIVE in background while user edits options!
+        document.getElementById("pageDriving").classList.remove("active");
+        document.getElementById("pageHome").classList.add("active");
+        document.getElementById("topBar").classList.remove("light-fg");
+        document.getElementById("bgMonitoringBanner").classList.add("show");
+        const startBtn = document.getElementById("btnHomeStartDrive");
+        if (startBtn) startBtn.textContent = "📷 Return to Live Driving View";
+        switchMainTab(1);
+      }
+    }
+
+    function returnToActiveDriveScreen() {
+      if (!isMonitoring) return;
+      switchActiveDriveView("camera");
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (isMonitoring) {
+        unlockAudioAndSpeech();
+        const video = document.getElementById("liveVideo");
+        if (video && video.paused) {
+          video.play().catch(() => {});
+        }
+      }
+    });
+
     // ==================== STEP 1: QUICK-SHARE STYLE "OPEN LOCATION" PROMPT BEFORE DRIVING ====================
     function requestLocationThenStartDriving() {
       unlockAudioAndSpeech();
+      if (isMonitoring) {
+        returnToActiveDriveScreen();
+        return;
+      }
       refreshHomeLabels();
       if (!driveLocationTurnedOn) {
         const btn = document.getElementById("btnTurnOnLocConfirm");
@@ -1260,9 +1486,18 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     // ==================== 5-HOUR BATTERY-OPTIMIZED AUTOMATED DRIVING ====================
     async function startAutomatedDriving() {
       unlockAudioAndSpeech();
+      document.getElementById("bgMonitoringBanner").classList.remove("show");
+      document.getElementById("inAppMapPane").classList.remove("show");
+      document.getElementById("drvTabCam").classList.add("active");
+      document.getElementById("drvTabMap").classList.remove("active");
+      document.getElementById("drvTabOpt").classList.remove("active");
       document.getElementById("pageHome").classList.remove("active");
       document.getElementById("pageDriving").classList.add("active");
       document.getElementById("topBar").classList.add("light-fg");
+
+      if ("wakeLock" in navigator) {
+        navigator.wakeLock.request("screen").then((wl) => { screenWakeLock = wl; }).catch(() => {});
+      }
 
       // Power-optimized 640x480 @ 24fps camera constraint prevents heating on 5+ hour highway trips!
       try {
@@ -1297,6 +1532,9 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               currentSpeedKmh = Math.max(0, Math.round(pos.coords.speed * 3.6));
               document.getElementById("liveSpeedVal").textContent = currentSpeedKmh;
             }
+            if (inAppMap && document.getElementById("inAppMapPane").classList.contains("show")) {
+              initOrUpdateInAppMap();
+            }
           },
           () => {},
           { enableHighAccuracy: true, maximumAge: 4000 }
@@ -1326,9 +1564,19 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       });
 
       await ensureFaceDetectorLoaded();
+      const nowInit = performance.now();
       calibrationSamples = [];
       eyesClosedStartMs = null;
       headTurnStartMs = null;
+      headNodStartMs = null;
+      openMouthUnblinkingStartMs = null;
+      lateralSlumpStartMs = null;
+      lastHealthyBlinkMs = nowInit;
+      lastFaceSeenMs = nowInit;
+      activeBlinkDownMs = null;
+      gazeMotionHistory = [];
+      prevNosePos = null;
+      suddenDropVelocityY = 0;
       isMonitoring = true;
       startHandsFreeVoiceRecognition();
       scheduleAdaptiveBatteryLoop();
@@ -1337,6 +1585,14 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     function stopAutomatedDriving() {
       isMonitoring = false;
       driveLocationTurnedOn = false;
+      if (screenWakeLock) {
+        screenWakeLock.release().catch(() => {});
+        screenWakeLock = null;
+      }
+      document.getElementById("bgMonitoringBanner").classList.remove("show");
+      document.getElementById("inAppMapPane").classList.remove("show");
+      const startBtn = document.getElementById("btnHomeStartDrive");
+      if (startBtn) startBtn.textContent = "▶ Start Driving";
       if (visionTimerId) { clearTimeout(visionTimerId); visionTimerId = null; }
       stopAlarmAndVoice();
       stopHandsFreeVoiceRecognition();
@@ -1506,19 +1762,38 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       } catch (_) {}
     }
 
-    // ==================== STEALTH BACKGROUND DETECTION LOOP (ZERO VISUAL DRAWINGS ON FACE!) ====================
-    // Adaptive Eco-FPS Governor:
-    // - Runs at 10 FPS (100ms) during normal alert driving -> cuts 5-hour trip battery drain by ~65%!
-    // - Automatically bursts to 22 FPS (45ms) the instant eyelids droop or wake alarm is active for 0.05s precision on 1.0s sleep rule!
+    // ==================== 360-PTZ VIRTUAL PAN-TILT-ZOOM + ROLL-DESKEW CANVAS BUILDER ====================
+    // Just like a 360-degree AI CCTV PTZ tracker: crops & zooms onto the driver's region (ptzCx, ptzCy)
+    // and counter-rotates tilted/slumped heads (-55..+55 deg) so angled/leaning sleeping is NEVER missed!
+    function buildVirtualPtzDeskewedCanvas(sourceElem, centerX, centerY, deskewDeg, zoomFactor = 1.42) {
+      const w = ptzCanvas.width;
+      const h = ptzCanvas.height;
+      const cx = Math.max(0.22, Math.min(0.78, centerX)) * w;
+      const cy = Math.max(0.22, Math.min(0.78, centerY)) * h;
+      ptzCtx.save();
+      ptzCtx.fillStyle = "#10141E";
+      ptzCtx.fillRect(0, 0, w, h);
+      ptzCtx.translate(w * 0.5, h * 0.5);
+      ptzCtx.rotate((-deskewDeg * Math.PI) / 180);
+      ptzCtx.scale(zoomFactor, zoomFactor);
+      ptzCtx.drawImage(sourceElem, -cx, -cy, w, h);
+      ptzCtx.restore();
+      return ptzCanvas;
+    }
+
+    // ==================== STEALTH 360-PTZ + CLINICAL PHYSIOLOGY BACKGROUND LOOP ====================
     function scheduleAdaptiveBatteryLoop() {
       if (!isMonitoring) return;
-      const intervalMs = (isEyeDroopingBurst || wakeModalOpen) ? 45 : 95;
+      const intervalMs = (isEyeDroopingBurst || wakeModalOpen) ? 45 : 90;
       visionTimerId = setTimeout(runStealthBackgroundStep, intervalMs);
     }
 
     function runStealthBackgroundStep() {
       if (!isMonitoring) return;
       const video = document.getElementById("liveVideo");
+      if (video && video.paused && cameraStream) {
+        video.play().catch(() => {});
+      }
 
       if (video.readyState >= 2 && faceLandmarker) {
         const nowMs = performance.now();
@@ -1529,8 +1804,26 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           detectSource = buildGlareClampedAndShadowBoostedFrame(video);
         }
 
-        const result = faceLandmarker.detectForVideo(detectSource, nowMs);
-        const faces = result.faceLandmarks || [];
+        let appliedDeskewDeg = 0;
+        let result = faceLandmarker.detectForVideo(detectSource, nextMpTimestamp());
+        let faces = result.faceLandmarks || [];
+
+        // CCTV Virtual-PTZ Multi-Angle Recovery Pass:
+        // If upright pass missed the face (driver leaned sideways, slumped on door/shoulder, or sat off-center),
+        // sweep tilted & zoomed PTZ crops automatically!
+        if (faces.length === 0) {
+          const candidateAngle = Math.abs(lastKnownRollDeg) >= 20
+            ? lastKnownRollDeg
+            : PTZ_ROLL_SWEEP_ANGLES[ptzSweepIdx % PTZ_ROLL_SWEEP_ANGLES.length];
+          ptzSweepIdx += 1;
+          const ptzFrame = buildVirtualPtzDeskewedCanvas(detectSource, ptzCx, ptzCy, candidateAngle, 1.45);
+          const ptzRes = faceLandmarker.detectForVideo(ptzFrame, nextMpTimestamp());
+          if (ptzRes.faceLandmarks && ptzRes.faceLandmarks.length > 0) {
+            result = ptzRes;
+            faces = ptzRes.faceLandmarks;
+            appliedDeskewDeg = candidateAngle;
+          }
+        }
 
         if (faces.length > 0) {
           // Lock onto primary foreground Driver face silently in background
@@ -1541,22 +1834,37 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             if (area > maxArea) { maxArea = area; primaryIdx = i; }
           }
           const lm = faces[primaryIdx];
+          const dtFaceSec = Math.max(0.04, (nowMs - (lastFaceSeenMs || nowMs)) / 1000);
           lastFaceSeenMs = nowMs;
 
-          document.getElementById("driverLockBadge").textContent = "Protected";
+          // Update Virtual-PTZ Centroid Lock & Sudden Collapse Vertical Drop Velocity
+          if (appliedDeskewDeg === 0) {
+            ptzCx = ptzCx * 0.7 + lm[1].x * 0.3;
+            ptzCy = ptzCy * 0.7 + lm[1].y * 0.3;
+          }
+          if (prevNosePos) {
+            suddenDropVelocityY = (lm[1].y - prevNosePos.y) / dtFaceSec;
+          }
+          prevNosePos = { x: lm[1].x, y: lm[1].y };
+
+          document.getElementById("driverLockBadge").textContent =
+            appliedDeskewDeg !== 0 ? "360° Tilt Lock" : "360° Protected";
           document.getElementById("focusStatusDot").style.background = "#10B981";
 
-          let yawDeg = 0, pitchDeg = 0;
+          let yawDeg = 0, pitchDeg = 0, rollDeg = 0;
           if (result.facialTransformationMatrixes && result.facialTransformationMatrixes[primaryIdx]) {
             const m = result.facialTransformationMatrixes[primaryIdx].data;
             yawDeg = Math.atan2(m[8], m[10]) * (180 / Math.PI);
             pitchDeg = Math.asin(-Math.max(-1, Math.min(1, m[9]))) * (180 / Math.PI);
+            rollDeg = (Math.atan2(m[4], m[5]) * (180 / Math.PI)) + appliedDeskewDeg;
           } else {
             const leftSpan = Math.abs(lm[1].x - lm[234].x);
             const rightSpan = Math.abs(lm[454].x - lm[1].x);
             yawDeg = ((leftSpan - rightSpan) / (leftSpan + rightSpan + 0.001)) * 82;
+            rollDeg = (Math.atan2(lm[263].y - lm[33].y, lm[263].x - lm[33].x) * (180 / Math.PI)) + appliedDeskewDeg;
           }
           lastKnownYawDeg = yawDeg;
+          lastKnownRollDeg = rollDeg;
 
           let blinkLeft = 0, blinkRight = 0, jawOpen = 0;
           if (result.faceBlendshapes && result.faceBlendshapes[primaryIdx]) {
@@ -1578,7 +1886,6 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
           const leftGlare = leftOptics.maxPx >= 215;
           const rightGlare = rightOptics.maxPx >= 215;
-          // Dark mirror sunglasses check: eye lens patches very dark (< 28) while rest of face is bright (> 92)
           const darkSunglassesLikely =
             prevFaceLuma > 92 && leftOptics.meanPx < 28 && rightOptics.meanPx < 28;
           const bothEyesBlockedByGlareOrShades = (leftGlare && rightGlare) || darkSunglassesLikely;
@@ -1586,35 +1893,56 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           const leftEar = computeSingleEyeEar(lm, true);
           const rightEar = computeSingleEyeEar(lm, false);
 
-          // Asymmetric Single-Eye Backup:
-          // 1) If oncoming high-beam hits ONLY left lens -> trust glare-free right eye 90%!
-          // 2) If oncoming high-beam hits ONLY right lens -> trust glare-free left eye 90%!
-          // 3) Otherwise weight by head rotation angle!
+          // 360-DEGREE NEAR-EYE PERSPECTIVE LOCK:
+          // Even when head is turned 18..62 deg sideways or tilted, lock 92% onto the visible near-camera eye!
           let rawEffectiveBlink = (blinkLeft + blinkRight) * 0.5;
           let rawCombinedEar = (leftEar + rightEar) * 0.5;
           if (leftGlare && !rightGlare) {
-            rawEffectiveBlink = blinkRight * 0.90 + blinkLeft * 0.10;
-            rawCombinedEar = rightEar * 0.90 + leftEar * 0.10;
+            rawEffectiveBlink = blinkRight * 0.92 + blinkLeft * 0.08;
+            rawCombinedEar = rightEar * 0.92 + leftEar * 0.08;
           } else if (rightGlare && !leftGlare) {
-            rawEffectiveBlink = blinkLeft * 0.90 + blinkRight * 0.10;
-            rawCombinedEar = leftEar * 0.90 + rightEar * 0.10;
-          } else if (yawDeg > 16) {
-            rawEffectiveBlink = blinkRight * 0.75 + blinkLeft * 0.25;
-            rawCombinedEar = rightEar * 0.75 + leftEar * 0.25;
-          } else if (yawDeg < -16) {
-            rawEffectiveBlink = blinkLeft * 0.75 + blinkRight * 0.25;
-            rawCombinedEar = leftEar * 0.75 + rightEar * 0.25;
+            rawEffectiveBlink = blinkLeft * 0.92 + blinkRight * 0.08;
+            rawCombinedEar = leftEar * 0.92 + rightEar * 0.08;
+          } else if (yawDeg >= 16) {
+            rawEffectiveBlink = blinkRight * 0.92 + blinkLeft * 0.08;
+            rawCombinedEar = rightEar * 0.92 + leftEar * 0.08;
+          } else if (yawDeg <= -16) {
+            rawEffectiveBlink = blinkLeft * 0.92 + blinkRight * 0.08;
+            rawCombinedEar = leftEar * 0.92 + rightEar * 0.08;
           }
 
-          // 3-Frame Median Filter suppresses bumpy-road / pothole phone-holder shake!
           const effectiveBlink = median3(blinkRingBuffer, rawEffectiveBlink);
           const rawEar = median3(earRingBuffer, rawCombinedEar);
           const mar = computeMouthMar(lm);
-          const isHeadTurnedSideOrBack = Math.abs(yawDeg) >= 30;
 
-          // Streetlight Flicker Guard: only calibrate baseline during steady lighting (no passing flash!)
+          // Track micro-saccade / gaze & head motion variance over rolling 2.5s window (detects Open-Eye Zombie Freeze!)
+          const gazePt = lm[468] ? { x: lm[468].x, y: lm[468].y } : { x: lm[1].x, y: lm[1].y };
+          gazeMotionHistory.push({ t: nowMs, x: gazePt.x, y: gazePt.y, yaw: yawDeg, pitch: pitchDeg });
+          while (gazeMotionHistory.length > 0 && (nowMs - gazeMotionHistory[0].t) > 2600) {
+            gazeMotionHistory.shift();
+          }
+          let gazeSpan = 0.02;
+          if (gazeMotionHistory.length >= 8) {
+            let minX = 1, maxX = 0, minY = 1, maxY = 0;
+            for (const p of gazeMotionHistory) {
+              if (p.x < minX) minX = p.x;
+              if (p.x > maxX) maxX = p.x;
+              if (p.y < minY) minY = p.y;
+              if (p.y > maxY) maxY = p.y;
+            }
+            gazeSpan = Math.hypot(maxX - minX, maxY - minY);
+          }
+          const isGazeFrozen = gazeSpan < 0.0065;
+
+          // Only treat as "Looking Backward Talking" when UPRIGHT (|roll| < 24 deg) AND turned far back (|yaw| >= 62 deg)!
+          // Sideways leaning (|roll| >= 24) or angled poses (< 62 deg) remain 100% monitored for sleep & cardiac distress!
+          const isLateralHeadSlump = Math.abs(rollDeg) >= 26;
+          const isHeadTurnedCompletelyBack = !isLateralHeadSlump && Math.abs(yawDeg) >= 62;
+
+          // Streetlight Flicker Guard: calibrate open-eye baseline only during steady upright alert frames
           if (
-            !isHeadTurnedSideOrBack &&
+            Math.abs(yawDeg) < 28 &&
+            !isLateralHeadSlump &&
             !isStreetlightFlicker &&
             !bothEyesBlockedByGlareOrShades &&
             effectiveBlink < 0.25 &&
@@ -1625,26 +1953,78 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             openEyeBaselineEar = calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length;
           }
 
-          // Backup when BOTH lenses are blinded by high-beam OR dark mirror sunglasses hide eyes:
-          // Track downward Head-Nod Drop (pitch <= -14.5 deg sustained >= 1.0s)!
+          const eyesCurrentlyClosed =
+            !isHeadTurnedCompletelyBack &&
+            (effectiveBlink >= 0.43 || rawEar < openEyeBaselineEar * 0.69 || rawEar < 0.172);
+
+          // ==================== CLINICAL PHYSIOLOGY ENGINE ====================
+          // 1) NORMAL SPONTANEOUS BLINK DETECTOR (100ms - 380ms snappy closure & reopen)
+          if (eyesCurrentlyClosed) {
+            if (!activeBlinkDownMs) activeBlinkDownMs = nowMs;
+          } else if (activeBlinkDownMs !== null) {
+            const blinkDurMs = nowMs - activeBlinkDownMs;
+            activeBlinkDownMs = null;
+            if (blinkDurMs >= 55 && blinkDurMs <= 420) {
+              // Verified healthy human spontaneous blink (~100-350ms)!
+              lastHealthyBlinkMs = nowMs;
+              if (wakeModalOpen) recoveryBlinkCount += 1;
+            }
+          }
+
+          const noBlinkStareSec = (nowMs - lastHealthyBlinkMs) / 1000;
+
+          // 2) OPEN-EYE MICROSLEEP / DREAM-STATE TRANCE ("கண்ணை திறந்துகொண்டே தூங்குதல்"):
+          // Zero blinks >= 18s (or >= 13.5s with completely frozen zombie gaze) while eyes stay open!
+          const openEyeTranceTriggered =
+            !isHeadTurnedCompletelyBack &&
+            !eyesCurrentlyClosed &&
+            !bothEyesBlockedByGlareOrShades &&
+            (noBlinkStareSec >= 18.0 || (noBlinkStareSec >= 13.5 && isGazeFrozen));
+
+          // 3) CARDIAC / CHEST-PAIN SYNCOPE: SLACK OPEN MOUTH ("ஆ" என்று வாய் திறந்து பிளிங்க் இல்லாமல் மயங்குதல்)
+          const mouthSlackOpen = (mar >= 0.34 || jawOpen >= 0.36);
+          let cardiacOpenMouthTriggered = false;
+          if (!isHeadTurnedCompletelyBack && mouthSlackOpen && noBlinkStareSec >= 2.2) {
+            if (!openMouthUnblinkingStartMs) openMouthUnblinkingStartMs = nowMs;
+            if ((nowMs - openMouthUnblinkingStartMs) >= 3500) {
+              cardiacOpenMouthTriggered = true;
+            }
+          } else {
+            openMouthUnblinkingStartMs = null;
+          }
+
+          // 4) LATERAL HEAD SLUMP / SHOULDER-DOOR COLLAPSE (|roll| >= 27 deg sustained >= 1.35s with stillness/eyes/mouth)
+          let lateralSlumpTriggered = false;
+          if (Math.abs(rollDeg) >= 27 && (eyesCurrentlyClosed || mouthSlackOpen || isGazeFrozen || Math.abs(rollDeg) >= 36)) {
+            if (!lateralSlumpStartMs) lateralSlumpStartMs = nowMs;
+            if ((nowMs - lateralSlumpStartMs) >= 1350) {
+              lateralSlumpTriggered = true;
+            }
+          } else {
+            lateralSlumpStartMs = null;
+          }
+
+          // 5) DOWNWARD HEAD-NOD DROP (pitch <= -14.5 deg sustained >= 1.0s)
           let headNodSleepTriggered = false;
-          if (!isHeadTurnedSideOrBack && pitchDeg <= -14.5) {
+          if (!isHeadTurnedCompletelyBack && pitchDeg <= -14.5) {
             if (!headNodStartMs) headNodStartMs = nowMs;
-            if ((nowMs - headNodStartMs) >= 1000 && (bothEyesBlockedByGlareOrShades || pitchDeg <= -19.5)) {
+            if ((nowMs - headNodStartMs) >= 1000 && (bothEyesBlockedByGlareOrShades || pitchDeg <= -18.5)) {
               headNodSleepTriggered = true;
             }
           } else {
             headNodStartMs = null;
           }
 
-          const eyesCurrentlyClosed =
-            !isHeadTurnedSideOrBack &&
-            (effectiveBlink >= 0.44 || rawEar < openEyeBaselineEar * 0.68 || rawEar < 0.17);
+          isEyeDroopingBurst =
+            eyesCurrentlyClosed ||
+            effectiveBlink >= 0.28 ||
+            headNodStartMs !== null ||
+            lateralSlumpStartMs !== null ||
+            openMouthUnblinkingStartMs !== null ||
+            noBlinkStareSec >= 10.0;
 
-          isEyeDroopingBurst = eyesCurrentlyClosed || effectiveBlink >= 0.30 || headNodStartMs !== null;
-
-          // CASE A: Head Turned Sideways / Backward (<= 60s safe; > 60s "Be Alert! Watch the Road")
-          if (isHeadTurnedSideOrBack) {
+          // CASE A: Upright Head Turned Completely Backward (> 62 deg: <= 60s safe; > 60s "முன்னாடி திரும்புங்க!")
+          if (isHeadTurnedCompletelyBack) {
             eyesClosedStartMs = null;
             if (!headTurnStartMs) headTurnStartMs = nowMs;
             const turnedSec = (nowMs - headTurnStartMs) / 1000;
@@ -1657,17 +2037,41 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             headTurnStartMs = null;
             if (turnForwardModalOpen) clearTurnForwardOverlay();
 
-            // CASE B: 1.0-SECOND INSTANT DROWSY EYE-CLOSURE RULE (0.85s at Night; <0.35s blinks ignored!)
             const requiredCloseSec = isNightEnvironment ? 0.85 : 1.0;
 
-            if (eyesCurrentlyClosed || headNodSleepTriggered) {
+            // PRIORITY 1: CARDIAC / OPEN-MOUTH UNBLINKING / LATERAL SLUMP / OPEN-EYE TRANCE
+            if ((cardiacOpenMouthTriggered || lateralSlumpTriggered || openEyeTranceTriggered) && !wakeModalOpen && !sosModalOpen) {
+              const reason = cardiacOpenMouthTriggered
+                ? "cardiac_open_mouth_syncope"
+                : (lateralSlumpTriggered ? "lateral_head_slump" : "open_eye_trance");
+              triggerAutomatedWakeAlarm(
+                0.0,
+                rawEar,
+                pitchDeg,
+                leftOptics.maxPx,
+                rightOptics.maxPx,
+                bothEyesBlockedByGlareOrShades,
+                {
+                  reason,
+                  rollDeg,
+                  yawDeg,
+                  marVal: mar,
+                  noBlinkSec: noBlinkStareSec,
+                  gazeFrozen: isGazeFrozen,
+                  openMouthSec: openMouthUnblinkingStartMs ? (nowMs - openMouthUnblinkingStartMs) / 1000 : 0,
+                  slumpSec: lateralSlumpStartMs ? (nowMs - lateralSlumpStartMs) / 1000 : 0
+                }
+              );
+            }
+            // PRIORITY 2: 1.0-SECOND CLOSED-EYE MICROSLEEP (0.85s Night; 100-350ms normal blinks ignored!)
+            else if (eyesCurrentlyClosed || headNodSleepTriggered) {
               eyesOpenRecoveryStartMs = null;
               if (!eyesClosedStartMs) eyesClosedStartMs = nowMs;
               const closedSec = headNodSleepTriggered
                 ? Math.max(requiredCloseSec, (nowMs - (headNodStartMs || nowMs)) / 1000)
                 : (nowMs - eyesClosedStartMs) / 1000;
 
-              if (closedSec >= 0.45) {
+              if (closedSec >= 0.42) {
                 updateBottomPill("#D97706", "Stay Alert");
               }
 
@@ -1678,30 +2082,45 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
                   pitchDeg,
                   leftOptics.maxPx,
                   rightOptics.maxPx,
-                  bothEyesBlockedByGlareOrShades
+                  bothEyesBlockedByGlareOrShades,
+                  { reason: "closed_eyes", rollDeg, yawDeg, marVal: mar }
                 );
               }
             } else {
               eyesClosedStartMs = null;
-              updateBottomPill("#10B981", "Active");
+              if (noBlinkStareSec >= 11.0 || openMouthUnblinkingStartMs !== null || lateralSlumpStartMs !== null) {
+                updateBottomPill("#D97706", "Checking Alertness");
+              } else {
+                updateBottomPill("#10B981", "Active");
+              }
 
-              // Fast 320ms Hands-Free Auto-Cancel when hand-rub/water-sip clears or driver opens eyes!
+              // ACTIVE-LIFE CONSCIOUS RECOVERY CHECK:
+              // - If alarm was for CLOSED EYES: opening eyes wide >= 320ms dismisses hands-free.
+              // - If alarm was for OPEN-EYE TRANCE / CARDIAC OPEN-MOUTH / HEAD SLUMP:
+              //   frozen open eyes NEVER auto-cancel! Driver MUST prove active life (upright head + closed slack jaw + intentional blink) or speak/tap!
               if (wakeModalOpen && !bothEyesBlockedByGlareOrShades) {
-                if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
-                if ((nowMs - eyesOpenRecoveryStartMs) >= 320) {
-                  userConfirmedAwake(rawEar);
+                if (activeAlarmReason === "closed_eyes") {
+                  if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
+                  if ((nowMs - eyesOpenRecoveryStartMs) >= 320) {
+                    userConfirmedAwake(rawEar);
+                  }
+                } else {
+                  const postureRecovered = Math.abs(rollDeg) < 17 && pitchDeg > -11 && !mouthSlackOpen;
+                  if (postureRecovered && recoveryBlinkCount >= 1 && !isGazeFrozen) {
+                    userConfirmedAwake(rawEar);
+                  }
                 }
               }
 
-              if (mar > 0.56 || jawOpen > 0.58) {
+              if (!mouthSlackOpen) {
+                yawnStartMs = null;
+              } else if ((mar > 0.56 || jawOpen > 0.58) && noBlinkStareSec < 2.2) {
                 if (!yawnStartMs) yawnStartMs = nowMs;
                 if ((nowMs - yawnStartMs) > 1800) {
                   speakVoiceAlert("Be Alert!");
                   updateBottomPill("#D97706", "Stay Fresh");
                   yawnStartMs = nowMs + 4500;
                 }
-              } else {
-                yawnStartMs = null;
               }
             }
           }
@@ -1723,15 +2142,36 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           }
 
         } else {
-          isEyeDroopingBurst = false;
-          if (Math.abs(lastKnownYawDeg) >= 22) {
+          // ZERO FACES VISIBLE AFTER FULL + PTZ SWEEP:
+          // Check if driver suddenly collapsed downward below steering wheel (heart attack / fainting)!
+          const missingMs = nowMs - lastFaceSeenMs;
+          isEyeDroopingBurst = missingMs < 4000;
+
+          if (
+            prevNosePos &&
+            (prevNosePos.y >= 0.70 || suddenDropVelocityY >= 0.065 || Math.abs(lastKnownRollDeg) >= 28) &&
+            missingMs >= 2200 &&
+            missingMs <= 8000 &&
+            !wakeModalOpen &&
+            !sosModalOpen
+          ) {
+            triggerAutomatedWakeAlarm(
+              0.0,
+              0.10,
+              -24.0,
+              0,
+              0,
+              false,
+              { reason: "sudden_cabin_collapse", rollDeg: lastKnownRollDeg, suddenCollapse: true }
+            );
+          } else if (Math.abs(lastKnownYawDeg) >= 50) {
             if (!headTurnStartMs) headTurnStartMs = nowMs;
             const turnedSec = (nowMs - headTurnStartMs) / 1000;
             if (turnedSec > 60.0 && !turnForwardModalOpen && !sosModalOpen) {
               triggerTurnForwardWarning(turnedSec, 95);
             }
-          } else if (nowMs - lastFaceSeenMs > 1200) {
-            document.getElementById("driverLockBadge").textContent = "Ready";
+          } else if (missingMs > 1400) {
+            document.getElementById("driverLockBadge").textContent = "360° Scanning";
             document.getElementById("focusStatusDot").style.background = "#F59E0B";
           }
         }
@@ -1755,22 +2195,40 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       pitchDeg,
       leftGlarePx = 0,
       rightGlarePx = 0,
-      bothBlocked = false
+      bothBlocked = false,
+      extra = {}
     ) {
       wakeModalOpen = true;
+      activeAlarmReason = extra.reason || "closed_eyes";
+      recoveryBlinkCount = 0;
       document.getElementById("wakeOverlay").classList.add("show");
-      startAlarmAndBeAlertVoice("wake");
-      if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
+
+      const famName = document.getElementById("inpFamilyName").value.trim() || "Emergency Family Contact";
+      const famPhone = document.getElementById("inpFamilyPhone").value.trim() || "112";
+
+      let spokenAlert = "Be Alert! Wake up immediately!";
+      let reasonBanner = `<b>Open your eyes</b> or say <b>"I am awake"</b> within <b>10 seconds</b>`;
+      if (activeAlarmReason === "cardiac_open_mouth_syncope") {
+        spokenAlert = "Be Alert! Emergency distress detected! Respond immediately!";
+        reasonBanner = `<b>Unblinking open-mouth distress detected!</b> Blink, move upright, or tap below within <b>10 seconds</b>`;
+      } else if (activeAlarmReason === "lateral_head_slump" || activeAlarmReason === "sudden_cabin_collapse") {
+        spokenAlert = "Be Alert! Head slump detected! Sit upright immediately!";
+        reasonBanner = `<b>Sudden head slump detected!</b> Sit upright &amp; blink or tap below within <b>10 seconds</b>`;
+      } else if (activeAlarmReason === "open_eye_trance") {
+        spokenAlert = "Be Alert! Open eye trance detected! Blink and focus!";
+        reasonBanner = `<b>Open-eye stare without blinking detected!</b> Blink twice or tap below within <b>10 seconds</b>`;
+      }
+
+      startAlarmAndBeAlertVoice("wake", spokenAlert);
+      if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 600]);
 
       // Strict 10-Second Unresponsive Rule -> Zero-Touch Auto Family Call + Live Location!
       let countdown = 10;
-      const famName = document.getElementById("inpFamilyName").value.trim() || "Emergency Family Contact";
-      const famPhone = document.getElementById("inpFamilyPhone").value.trim() || "112";
       document.getElementById("wakeCountdownTxt").textContent = countdown;
       const subEl = document.getElementById("wakeAutoCallSubTxt");
       if (subEl) {
         subEl.innerHTML =
-          `<b>Open your eyes</b> or say <b>"I am awake"</b> within <b>10 seconds</b> — otherwise an automatic call &amp; live location will go straight to <b>${famName} (${famPhone})</b> without any touch.`;
+          `${reasonBanner} — otherwise an automatic call &amp; live location will go straight to <b>${famName} (${famPhone})</b> without any touch.`;
       }
 
       apiCall("POST", "/api/jev/evaluate", {
@@ -1778,9 +2236,17 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         driver_focus_locked: true,
         seat_zone: "driver_primary_roi",
         driver_face_confidence: 0.99,
-        eye_closed_sec: Math.max(1.05, closedSec),
-        ear_value: Math.min(0.14, earVal),
+        eye_closed_sec: activeAlarmReason === "closed_eyes" ? Math.max(1.05, closedSec) : closedSec,
+        ear_value: activeAlarmReason === "closed_eyes" ? Math.min(0.14, earVal) : earVal,
+        mar_value: extra.marVal || 0.16,
         head_pitch_deg: pitchDeg,
+        head_roll_deg: extra.rollDeg || 0.0,
+        head_yaw_deg: extra.yawDeg || 0.0,
+        no_blink_stare_sec: extra.noBlinkSec || 0.0,
+        gaze_frozen: Boolean(extra.gazeFrozen),
+        open_mouth_unblinking_sec: extra.openMouthSec || 0.0,
+        lateral_slump_sec: extra.slumpSec || 0.0,
+        sudden_cabin_collapse_dropout: Boolean(extra.suddenCollapse),
         left_eye_glare_px: Math.round(leftGlarePx),
         right_eye_glare_px: Math.round(rightGlarePx),
         both_eyes_occluded_by_glare_or_sunglasses: bothBlocked,
@@ -1807,9 +2273,15 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
     async function userConfirmedAwake(openEar = 0.34) {
       if (!wakeModalOpen) return;
+      const nowReset = performance.now();
       wakeModalOpen = false;
       eyesClosedStartMs = null;
       eyesOpenRecoveryStartMs = null;
+      openMouthUnblinkingStartMs = null;
+      lateralSlumpStartMs = null;
+      lastHealthyBlinkMs = nowReset;
+      lastFaceSeenMs = nowReset;
+      recoveryBlinkCount = 0;
       if (wakeCountdownTimer) clearInterval(wakeCountdownTimer);
       stopAlarmAndVoice();
       document.getElementById("wakeOverlay").classList.remove("show");

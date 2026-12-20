@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
+import '../services/vision_bridge.dart';
 import '../theme/app_theme.dart';
 
 /// Official DriveGuard Logo Badge
@@ -229,6 +230,9 @@ class DriverFaceMonitorCard extends StatefulWidget {
   final double scanProgress;
   final double height;
   final bool showStatusPill;
+  final bool useLiveCamera;
+  final bool? isNightMode;
+  final String? customPillText;
 
   const DriverFaceMonitorCard({
     super.key,
@@ -237,6 +241,9 @@ class DriverFaceMonitorCard extends StatefulWidget {
     this.scanProgress = 0.0,
     this.height = 248,
     this.showStatusPill = true,
+    this.useLiveCamera = false,
+    this.isNightMode,
+    this.customPillText,
   });
 
   @override
@@ -291,20 +298,28 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
     if (widget.isScanning) {
       return 'Scanning Face ${(widget.scanProgress * 100).round()}%';
     }
+    if (widget.customPillText != null && widget.customPillText!.isNotEmpty) {
+      return widget.customPillText!;
+    }
     switch (widget.status) {
       case MonitoringStatus.normal:
-        return 'Eyes Open';
+        return 'Eyes Open • Monitoring';
       case MonitoringStatus.drowsy:
-        return 'Eyes Closed • Drowsy!';
+        return 'Eyes Closed • Wake Alert!';
       case MonitoringStatus.distracted:
-        return 'Looking Away!';
+        return 'Look Forward at Road!';
       case MonitoringStatus.accident:
-        return 'Impact Detected!';
+        return 'Emergency SOS Active!';
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final liveCamWidget =
+        widget.useLiveCamera ? VisionBridge.buildLiveCameraPreview() : null;
+    final autoNight = widget.isNightMode ??
+        (DateTime.now().hour >= 19 || DateTime.now().hour < 6);
+
     return SizedBox(
       height: widget.height + (widget.showStatusPill ? 18 : 0),
       child: Stack(
@@ -337,11 +352,12 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
                     fit: BoxFit.cover,
                     alignment: const Alignment(0, -0.2),
                   ),
+                  if (liveCamWidget != null) liveCamWidget,
                   if (widget.status == MonitoringStatus.accident)
                     Container(
                       color: AppColors.dangerRed.withValues(alpha: 0.28),
                     ),
-                  // Subtle top vignette so the SIMULATED AI CAM pill stays legible
+                  // Subtle top vignette so status badges stay legible
                   Positioned(
                     top: 0,
                     left: 0,
@@ -353,7 +369,7 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            Colors.black.withValues(alpha: 0.26),
+                            Colors.black.withValues(alpha: 0.28),
                             Colors.transparent,
                           ],
                         ),
@@ -376,14 +392,14 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
               ),
             ),
           ),
-          // Top Simulated Camera LIVE chip
+          // Top Left Live Camera Recognition Badge
           Positioned(
             top: 12,
             left: 14,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.38),
+                color: Colors.black.withValues(alpha: 0.44),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
@@ -398,9 +414,9 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
-                    'SIMULATED AI CAM',
-                    style: TextStyle(
+                  Text(
+                    widget.useLiveCamera ? 'LIVE EYE SHIELD' : 'EYE FOCUS SHIELD',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -411,6 +427,40 @@ class _DriverFaceMonitorCardState extends State<DriverFaceMonitorCard>
               ),
             ),
           ),
+          // Top Right Automatic Day / Night Mode Prediction Badge
+          if (widget.useLiveCamera)
+            Positioned(
+              top: 12,
+              right: 14,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.44),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      autoNight ? Icons.nights_stay_rounded : Icons.wb_sunny_rounded,
+                      size: 12,
+                      color: autoNight
+                          ? const Color(0xFF93C5FD)
+                          : const Color(0xFFFBBF24),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      autoNight ? 'Night Mode' : 'Day Mode',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (widget.showStatusPill)
             Positioned(
               bottom: 0,

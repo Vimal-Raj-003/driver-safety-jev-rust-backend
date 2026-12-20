@@ -387,7 +387,7 @@ class SettingsScreen extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
         ),
         content: const Text(
-          'Active simulated monitoring sessions will stop until you sign back in.',
+          'Active driving & eye alertness monitoring will stop until you sign back in.',
         ),
         actions: [
           TextButton(
@@ -453,7 +453,7 @@ class SettingsScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Device Permissions (Simulated States)',
+                            'Device Permissions',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
@@ -656,7 +656,7 @@ class SettingsScreen extends StatelessWidget {
                                 SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
-                                    'Frontend Demo Build: AI detection, camera tracking & emergency dispatch use simulated mock states ready for ML/backend integration.',
+                                    'DriveGuard Safety Shield: Front-camera eye focus, automatic Day/Night sensitivity, and zero-touch emergency family GPS dispatch are active.',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: AppColors.textSecondary,

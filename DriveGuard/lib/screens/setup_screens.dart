@@ -421,6 +421,14 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
   Timer? _scanTimer;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.appState.cameraPermissionGranted) {
+      unawaited(widget.appState.requestRealCameraAccess());
+    }
+  }
+
+  @override
   void dispose() {
     _scanTimer?.cancel();
     super.dispose();
@@ -583,6 +591,8 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                         isScanning: _isScanning,
                         scanProgress: _progress,
                         height: 255,
+                        useLiveCamera: true,
+                        isNightMode: widget.appState.isNightEnvironment,
                       ),
                       const SizedBox(height: 18),
                       GlassCard(
@@ -633,7 +643,7 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 const Text(
-                                  'Simulated Camera Permission: Granted',
+                                  'Front Camera Permission: Active',
                                   style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                                 ),
                                 TextButton(
@@ -643,7 +653,7 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
                                     minimumSize: const Size(40, 24),
                                   ),
                                   child: const Text(
-                                    'Simulate Deny',
+                                    'Disable Camera',
                                     style: TextStyle(fontSize: 11.5),
                                   ),
                                 ),

@@ -140,18 +140,13 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         }
     }
 
-    // 2. Head-Turn / Looking-Back Analysis:
-    // IMPORTANT 360-PTZ UPGRADE: Side-angled driving poses (|yaw| < 62 deg) or slumped lateral head roll (|roll| >= 24 deg)
-    // MUST STILL BE ANALYZED FOR SLEEP & CARDIAC EMERGENCY using near-eye perspective tracking!
-    // Only suppress eye-closure when driver is upright (|roll| < 24 deg) AND turned far backward (|yaw| >= 62 deg or occluded_by_turn).
-    let is_slumped_or_medical = roll.abs() >= 24.0
-        || lateral_slump_sec >= 1.2
-        || open_mouth_unblinking_sec >= 3.5
-        || sudden_collapse;
-    let is_head_turned_back_or_side = !is_slumped_or_medical
-        && (yaw.abs() >= 62.0
-            || occluded_by_turn
-            || (turn_back_sec > 0.0 && yaw.abs() >= 50.0));
+    // 2. Head-Turn vs Head-Tilt Eye-Focus Rule:
+    // - Tilting head sideways (|roll| >= 18 deg) MUST NEVER trigger an alarm by itself!
+    //   Instead, focus stays locked on the eyes and alerts ONLY if eyes close to sleep while tilted!
+    // - Only suppress eye-closure when driver is upright AND turned far backward (> 62 deg) talking.
+    let is_head_turned_back_or_side = yaw.abs() >= 62.0
+        || occluded_by_turn
+        || (turn_back_sec > 0.0 && yaw.abs() >= 50.0);
 
     if is_head_turned_back_or_side {
         matched_rules.push(format!(
@@ -278,45 +273,38 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
         fatigue_score += 25.0;
     }
 
-    // 3. OPEN-EYE MICROSLEEP / HIGHWAY HYPNOSIS ("கண்ணை திறந்துகொண்டே தூங்குதல்"):
-    // Normal human blinks every 3-6s (100-350ms duration). Zero blinks >= 18s (+ frozen gaze) = Open-Eye Trance/Sleep!
-    let open_eye_microsleep_detected =
-        no_blink_sec >= 18.0 || (no_blink_sec >= 13.0 && gaze_frozen);
-    if open_eye_microsleep_detected {
+    if roll.abs() >= 18.0 {
         matched_rules.push(format!(
-            "OPEN_EYE_MICROSLEEP_ZERO_BLINK_TRANCE (no_blink={:.1}s, gaze_frozen={})",
-            no_blink_sec, gaze_frozen
+            "HEAD_TILTED_EYE_FOCUS_LOCKED (roll={:.1} deg — silent unless eyes close)",
+            roll
         ));
-        fatigue_score += 85.0;
     }
 
-    // 4. CARDIAC EMERGENCY / SYNCOPE / SLUMP ("நெஞ்சு வலி / ஹார்ட் அட்டாக்: வாய் திறந்து பிளிங்க் இல்லாமல் சாய்தல்"):
-    // - Slack open mouth (MAR >= 0.34) + zero blink for >= 3.5s, OR
-    // - Lateral head collapse (|roll| >= 26 deg for >= 1.3s), OR
-    // - Sudden cabin collapse below steering wheel!
-    let cardiac_or_syncopal_collapse = (open_mouth_unblinking_sec >= 3.5 && mar >= 0.32)
-        || (roll.abs() >= 26.0 && lateral_slump_sec >= 1.3)
-        || sudden_collapse;
-    if cardiac_or_syncopal_collapse {
+    // 3. 2-MINUTE (120 SECONDS) CONTINUOUS OPEN-EYE UNBLINKING HEART-ATTACK / MEDICAL RULE:
+    // When eyes remain continuously open without blinking for >= 120 seconds (2 minutes),
+    // treat as possible Heart Attack / Acute Medical Freeze and trigger emergency alarm!
+    let heart_attack_2min_open_eye =
+        no_blink_sec >= 120.0 || open_mouth_unblinking_sec >= 120.0 || sudden_collapse;
+    let _ = (gaze_frozen, lateral_slump_sec);
+    if heart_attack_2min_open_eye {
         matched_rules.push(format!(
-            "CARDIAC_OR_SYNCOPAL_DISTRESS_DETECTED (open_mouth_no_blink={:.1}s, roll={:.1} deg, slump={:.1}s, dropout={})",
-            open_mouth_unblinking_sec, roll, lateral_slump_sec, sudden_collapse
+            "POSSIBLE_HEART_ATTACK_2MIN_CONTINUOUS_OPEN_EYE (open_unblinking={:.1}s >= 120.0s)",
+            no_blink_sec.max(open_mouth_unblinking_sec)
         ));
         fatigue_score = 100.0;
     }
 
     let final_fatigue = (fatigue_score.round() as i32).clamp(0, 100);
 
-    if cardiac_or_syncopal_collapse
-        || open_eye_microsleep_detected
+    if heart_attack_2min_open_eye
         || meets_closure_duration
         || severe_head_drop
         || glare_or_sunglasses_head_nod_sleep
     {
-        let prompt = if cardiac_or_syncopal_collapse {
-            "Be Alert! Possible medical or slump emergency detected! Respond within 10s or auto-calling family!".to_string()
-        } else if open_eye_microsleep_detected {
-            "Be Alert! Open-eye stare / trance detected (no blink)! Blink & respond within 10s!".to_string()
+        let prompt = if heart_attack_2min_open_eye {
+            "Be Alert! Eyes open continuously for 2 minutes — Possible heart attack / medical emergency! Respond within 10s or auto-calling family!".to_string()
+        } else if roll.abs() >= 18.0 && meets_closure_duration {
+            "Be Alert! Head tilted & eyes closed (sleeping detected)! Wake up now!".to_string()
         } else {
             "Be Alert! Wake up and watch the road!".to_string()
         };
@@ -340,7 +328,7 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
             ),
             safety_context: safety,
         }
-    } else if is_yawning || perclos >= safety.perclos_danger_pct || pitch <= safety.head_pitch_nod_deg {
+    } else if is_yawning || perclos >= safety.perclos_danger_pct || (pitch <= safety.head_pitch_nod_deg && is_eye_narrow) {
         JevVerificationResult {
             jev_decision: "PRE_SLEEP_CAUTION_BEEP".to_string(),
             loop_state: "MONITORING".to_string(),
@@ -348,22 +336,25 @@ pub fn verify_sleep_rules(input: &JevEvaluationInput) -> JevVerificationResult {
             matched_rules,
             calculated_fatigue_score: final_fatigue.max(40),
             beep_alarm: BeepAlarmInstruction {
-                trigger_beep_alarm: true,
-                alarm_sound_pattern: "gentle_double_caution_beep".to_string(),
-                beep_duration_sec: 1,
-                vibration_enabled: true,
-                screen_wake_prompt: "Pre-sleep fatigue detected (Yawn / Head Nod). Stay alert or take a break.".to_string(),
+                trigger_beep_alarm: false,
+                alarm_sound_pattern: "silent_visual_caution".to_string(),
+                beep_duration_sec: 0,
+                vibration_enabled: false,
+                screen_wake_prompt: "Stay alert or take a short break.".to_string(),
                 escalate_to_sos_after_sec: safety.sos_countdown_sec,
             },
-            explanation: "Pre-sleep fatigue signal verified by JEV; early caution chime issued while continuing deep-focus monitoring.".to_string(),
+            explanation: "Early fatigue visual indicator logged without noisy false alarm; continuing eye-focused monitoring.".to_string(),
             safety_context: safety,
         }
     } else {
+        if matched_rules.is_empty() {
+            matched_rules.push("DRIVER_AWAKE_NORMAL_BLINK_BASELINE".to_string());
+        }
         JevVerificationResult {
             jev_decision: "SAFE_CONTINUE_MONITORING".to_string(),
             loop_state: "MONITORING".to_string(),
             rules_verified_ok: true,
-            matched_rules: vec!["DRIVER_AWAKE_NORMAL_BLINK_BASELINE".to_string()],
+            matched_rules,
             calculated_fatigue_score: final_fatigue.min(20),
             beep_alarm: BeepAlarmInstruction {
                 trigger_beep_alarm: false,

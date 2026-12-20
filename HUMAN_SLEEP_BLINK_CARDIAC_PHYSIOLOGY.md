@@ -16,31 +16,21 @@ This clinical and automotive Driver Monitoring System (DMS) specification define
 
 ---
 
-## 2. Open-Eye Microsleep / Highway Hypnosis ("கண்ணை திறந்துகொண்டே தூங்குதல் / கனவு நிலை")
+## 2. 2-Minute (`120 Seconds`) Continuous Open-Eye Heart-Attack / Medical Freeze Rule ("2 நிமிடம் தொடர்ந்து கண் திறந்திருந்தால் ஹார்ட் அட்டாக் எச்சரிக்கை")
 
-Medical & automotive fatigue research confirms that **brain theta-wave microsleep occurs even with eyelids open**:
-1. **Blink Suppression (Zero-Blink Stare):** Healthy corneas dry out within `10–15 seconds`, triggering an involuntary reflex blink. When a driver goes **`>= 18.0 seconds` without a single blink** while driving, brainstem blink reflexes are suppressed (trance / open-eye microsleep / neurological freeze).
-2. **Saccadic Freeze ("Zombie Gaze Fixation"):** An alert driver continuously performs micro-saccades (`0.5° – 4°` iris and head shifts every `1–2 seconds`) checking lanes and mirrors. In open-eye sleep, gaze vector & head coordinates freeze (`gaze_motion_variance < 0.0025`).
-3. **Mandatory Active-Life Recovery Rule:** Because the driver's eyes are *already open* during an open-eye microsleep, the alarm **must NEVER auto-dismiss simply because `EAR` is open**. Cancellation requires **active conscious proof**:
-   - At least **2 intentional blinks** + head/gaze movement, OR
-   - Voice response (`"I am awake"` / `"Okay"`), OR
-   - Manual tap on `"I'm Awake"`.
-   - If absent for **`10 seconds`**, Zero-Touch Automatic Family Call + Live GPS Location executes automatically.
+1. **No False Irritation Under 2 Minutes:** Focused highway drivers occasionally suppress blinking for `20–60 seconds` without being asleep or unconscious. Triggering an alarm at `18s` causes human irritation and false alarms.
+2. **Strict `120.0 Seconds` (`2 Minutes`) Continuous Unblinking Open-Eye Trigger:**
+   - When the driver's eyes remain **continuously open without a single blink (`no_blink_stare_sec >= 120.0s`)**, DriveGuard classifies the state as **`POSSIBLE_HEART_ATTACK_2MIN_CONTINUOUS_OPEN_EYE`** (possible myocardial infarction / acute medical freeze / open-eye unconsciousness).
+   - Fires the high-dB `"Be Alert!"` dual-harmonic siren + **10-second Zero-Touch Automatic Family Call & Live GPS Location transfer**.
+3. **Mandatory Active-Blink Recovery Rule:** Because the driver's eyes are *already open* during a 2-minute open-eye emergency, the alarm requires **active conscious blinking** (or tapping `"I'm Awake"`) to dismiss and cut any ongoing call.
 
 ---
 
-## 3. Acute Cardiac Distress / Syncope / Open-Mouth Collapse ("நெஞ்சு வலி / ஹார்ட் அட்டாக் மயக்கம்")
+## 3. Head-Tilt Eye-Focus Rule ("தலையை சாய்த்தால் மட்டும் அலாரம் அடிக்கக் கூடாது — சாய்ந்து தூங்கினால் மட்டுமே அலாரம்!")
 
-When a driver experiences acute chest pain (myocardial infarction), arrhythmia, or cerebral hypoperfusion (syncope):
-1. **Agonal Slack-Jaw + Zero-Blink Freeze ("வாயை திறந்துகொண்டே பிளிங்க் பண்ணாமல் மயங்குதல்"):**
-   - Unlike a normal yawn (mouth opens `2–3.5s` accompanied by eye squint/blink and immediate jaw closure), syncope/cardiac collapse produces a **sustained slack open mouth (`MAR >= 0.34` or `jawOpen >= 0.36` for `>= 3.5s`) combined with ZERO eye blinking (`no_blink_stare_sec >= 3.5s`) and motionless/slumped head**.
-2. **Sudden Postural Neck Tone Loss (Lateral / Forward Slump):**
-   - Lateral head collapse onto shoulder, door glass, or headrest: **`|head_roll_deg| >= 26°` sustained `>= 1.3s`** accompanied by either closed eyes, slack open mouth, or motionless freeze.
-   - Deep forward chin drop onto chest/steering wheel: **`head_pitch_deg <= -16.0°` sustained `>= 1.0s`**.
-3. **Sudden Cabin Drop-Out Collapse:**
-   - Rapid downward vertical head trajectory (`delta_y > 0.10` downward in `< 1.0s`) followed by complete disappearance below dashboard/steering level for `>= 2.2s` during an active drive.
-
-All three cardiac/syncope signatures bypass normal blink immunity and immediately fire **`CRITICAL_MEDICAL_OR_SYNCOPAL_DISTRESS`** -> **Max-Volume Dual-Harmonic Siren + 10-Second Zero-Touch Emergency Family Call & Live GPS Dispatch**.
+1. **Never Alarm on Head Tilt Alone:** Drivers naturally tilt or rest their head (`±18°` to `±48°` roll) while driving comfortably. Tilting the head with open, blinking eyes (`HEAD_TILTED_EYE_FOCUS_LOCKED`) produces **ZERO alarm**.
+2. **Eye-Centered Counter-Rotation Focus:** Whenever head tilt `|roll| >= 18°` is detected, the vision pipeline centers its rotation pivot directly on the **midpoint between both eyes (`eyeMidX, eyeMidY`)** and counter-rotates by `-roll` so eyelid closure (`EAR` + `eyeBlink`) is tracked accurately at any tilt angle.
+3. **Tilted + Sleeping Trigger:** If the driver tilts their head **AND closes their eyes to sleep (`>= 1.15s` Day / `>= 1.00s` Night)**, DriveGuard immediately rings the loud `"Be Alert!"` alarm!
 
 ---
 

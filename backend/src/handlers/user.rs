@@ -1,7 +1,7 @@
 use crate::auth::{create_jwt, hash_password, require_user_id, verify_password};
 use crate::models::{
     AuthResponse, EmergencyContact, EmergencyContactInput, LoginRequest, OfflineProfileBundle,
-    RegisterRequest, User,
+    RegisterRequest, UpdateProfileRequest, User,
 };
 use crate::AppState;
 use axum::{
@@ -286,6 +286,99 @@ pub async fn delete_contact(
     }
 
     Ok(Json(json!({ "deleted": true, "contact_id": contact_id })))
+}
+
+/// PUT /api/profile
+/// Updates driver name, mobile, vehicle details, or blood group in PostgreSQL `users`.
+pub async fn update_profile(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateProfileRequest>,
+) -> Result<Json<User>, (StatusCode, Json<Value>)> {
+    let user_id = require_user_id(&headers, &state.config.jwt_secret)?;
+
+    let existing: User = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal_err)?
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "Driver not found" })),
+            )
+        })?;
+
+    let full_name = req
+        .full_name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(existing.full_name);
+    let mobile = req
+        .mobile_number
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(existing.mobile_number);
+    let vehicle = req
+        .vehicle_number
+        .map(|s| s.trim().to_string())
+        .unwrap_or(existing.vehicle_number);
+    let blood = req
+        .blood_group
+        .map(|s| s.trim().to_string())
+        .unwrap_or(existing.blood_group);
+
+    let updated: User = sqlx::query_as::<_, User>(
+        r#"
+        UPDATE users
+        SET full_name = $1, mobile_number = $2, vehicle_number = $3, blood_group = $4
+        WHERE id = $5
+        RETURNING *
+        "#,
+    )
+    .bind(full_name)
+    .bind(mobile)
+    .bind(vehicle)
+    .bind(blood)
+    .bind(user_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal_err)?;
+
+    Ok(Json(updated))
+}
+
+/// POST /api/profile/contacts/:id/primary
+/// Sets a specific emergency contact as Primary SOS Auto-Call Contact in PostgreSQL.
+pub async fn set_primary_contact(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(contact_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let user_id = require_user_id(&headers, &state.config.jwt_secret)?;
+
+    let _ = sqlx::query("UPDATE emergency_contacts SET is_primary = FALSE WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&state.pool)
+        .await;
+
+    let res = sqlx::query(
+        "UPDATE emergency_contacts SET is_primary = TRUE WHERE id = $1 AND user_id = $2",
+    )
+    .bind(contact_id)
+    .bind(user_id)
+    .execute(&state.pool)
+    .await
+    .map_err(internal_err)?;
+
+    if res.rows_affected() == 0 {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "Contact not found" })),
+        ));
+    }
+
+    Ok(Json(json!({ "primary_contact_id": contact_id, "updated": true })))
 }
 
 fn internal_err(e: sqlx::Error) -> (StatusCode, Json<Value>) {

@@ -1794,18 +1794,20 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       } catch (_) {}
     }
 
-    // ==================== HEAD-FOLLOWING FULL-FOV ROTATION CANVAS (ZERO EDGE CROP!) ====================
-    // Continuously rotates the full camera frame to match driver's head tilt or phone rotation (-90..+90 deg)
-    // WITHOUT cropping edges, so leaning sideways or rotating the phone NEVER loses eye-closure precision!
-    function buildHeadAlignedFullFrameCanvas(sourceElem, deskewDeg) {
+    // ==================== EYE-FOCUSED HEAD-TILT ROTATION CANVAS ====================
+    // When driver tilts their head, centers & rotates specifically around the eye region (eyeMidX, eyeMidY)
+    // so AI focuses directly on the tilted eyes — NEVER alarming on head tilt alone, ONLY if tilted eyes close to sleep!
+    function buildHeadAlignedFullFrameCanvas(sourceElem, deskewDeg, eyeMidX = 0.5, eyeMidY = 0.46) {
       const w = ptzCanvas.width;
       const h = ptzCanvas.height;
+      const cx = Math.max(0.25, Math.min(0.75, eyeMidX)) * w;
+      const cy = Math.max(0.22, Math.min(0.75, eyeMidY)) * h;
       ptzCtx.save();
       ptzCtx.fillStyle = "#0F172A";
       ptzCtx.fillRect(0, 0, w, h);
-      ptzCtx.translate(w * 0.5, h * 0.5);
+      ptzCtx.translate(w * 0.5, h * 0.45);
       ptzCtx.rotate((-deskewDeg * Math.PI) / 180);
-      ptzCtx.drawImage(sourceElem, -w * 0.5, -h * 0.5, w, h);
+      ptzCtx.drawImage(sourceElem, -cx, -cy, w, h);
       ptzCtx.restore();
       return ptzCanvas;
     }
@@ -1839,12 +1841,16 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         let result = faceLandmarker.detectForVideo(detectSource, nextMpTimestamp());
         let faces = result.faceLandmarks || [];
 
-        // If upright pass sees a steeply tilted head (>= 34 deg), re-detect once on head-aligned rotated canvas for crisp eye landmarks!
+        // If upright pass sees a tilted head (>= 18 deg), immediately center & counter-rotate focus directly onto the driver's EYES!
         if (faces.length > 0) {
           const lm0 = faces[0];
           const rawEyeRoll = Math.atan2(lm0[263].y - lm0[33].y, lm0[263].x - lm0[33].x) * (180 / Math.PI);
-          if (Math.abs(rawEyeRoll) >= 34) {
-            const alignedFrame = buildHeadAlignedFullFrameCanvas(detectSource, rawEyeRoll);
+          const eyeMidX = (lm0[33].x + lm0[263].x) * 0.5;
+          const eyeMidY = (lm0[33].y + lm0[263].y) * 0.5;
+          ptzCx = eyeMidX;
+          ptzCy = eyeMidY;
+          if (Math.abs(rawEyeRoll) >= 18) {
+            const alignedFrame = buildHeadAlignedFullFrameCanvas(detectSource, rawEyeRoll, eyeMidX, eyeMidY);
             const alignedRes = faceLandmarker.detectForVideo(alignedFrame, nextMpTimestamp());
             if (alignedRes.faceLandmarks && alignedRes.faceLandmarks.length > 0) {
               result = alignedRes;
@@ -1857,13 +1863,13 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         // 2) MULTI-ANGLE RECOVERY SWEEP ONLY WHEN UPRIGHT PASS SEES 0 FACES (head slumped >45 deg or phone rotated 90 deg!)
         if (faces.length === 0) {
           const pair = PTZ_ROLL_SWEEP_PAIRS[ptzSweepIdx % PTZ_ROLL_SWEEP_PAIRS.length];
-          const candidates = Math.abs(lastKnownRollDeg) >= 30
+          const candidates = Math.abs(lastKnownRollDeg) >= 22
             ? [lastKnownRollDeg, ...pair]
             : pair;
           ptzSweepIdx += 1;
 
           for (const angle of candidates) {
-            const testFrame = buildHeadAlignedFullFrameCanvas(detectSource, angle);
+            const testFrame = buildHeadAlignedFullFrameCanvas(detectSource, angle, ptzCx, ptzCy);
             const ptzRes = faceLandmarker.detectForVideo(testFrame, nextMpTimestamp());
             if (ptzRes.faceLandmarks && ptzRes.faceLandmarks.length > 0) {
               result = ptzRes;
@@ -2024,11 +2030,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               if (wakeModalOpen) recoveryBlinkCount += 1;
             }
           }
-          // Natural talking, smiling, or active head movement also proves driver is NOT in frozen open-eye trance
-          if (isTalkingOrSmiling || gazeSpan > 0.014) {
-            lastHealthyBlinkMs = nowMs;
-          }
-
+            // Notice when rawBlinkDip reset lastHealthyBlinkMs above: ONLY true blinks reset 2-min open-eye timer!
           const noBlinkStareSec = (nowMs - lastHealthyBlinkMs) / 1000;
           const inStartupWarmup = (nowMs - monitoringStartedAtMs) < 2500;
 
@@ -2044,49 +2046,20 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               (!isTalkingOrSmiling && rawEar < openEyeBaselineEar * 0.52)
             );
 
-          // 3) OPEN-EYE MICROSLEEP / TRANCE: Only when 100% statue-frozen + ZERO raw blink dips for >= 32 seconds!
-          const openEyeTranceTriggered =
+          // 3) 2-MINUTE (120 SECONDS) CONTINUOUS OPEN-EYE HEART-ATTACK / MEDICAL RULE:
+          // Only if eyes remain continuously wide open without blinking for >= 120 seconds (2 full minutes)!
+          // NEVER triggers for head tilt alone — head tilt focuses on eyes and triggers ONLY if eyes close to sleep!
+          const openEyeHeartAttack2MinTriggered =
             !inStartupWarmup &&
             !isHeadTurnedCompletelyBack &&
             !eyesCurrentlyClosed &&
             !bothEyesBlockedByGlareOrShades &&
-            noBlinkStareSec >= 32.0 &&
-            isCompletelyMotionless;
+            noBlinkStareSec >= 120.0;
 
-          // 4) CARDIAC / SYNCOPE EMERGENCY: Slack open mouth + slumped head (|roll|>=26 or pitch<=-18) + 100% motionless + zero blink >= 5.5s!
-          // (NEVER triggers while talking, yawning, or tilting head while awake!)
-          const mouthSlackOpen = (mar >= 0.38 || jawOpen >= 0.42);
-          const hasPosturalCollapse = Math.abs(rollDeg) >= 26 || pitchDeg <= -18;
-          let cardiacOpenMouthTriggered = false;
-          if (
-            !inStartupWarmup &&
-            !isHeadTurnedCompletelyBack &&
-            mouthSlackOpen &&
-            hasPosturalCollapse &&
-            isCompletelyMotionless
-          ) {
-            if (!openMouthUnblinkingStartMs) openMouthUnblinkingStartMs = nowMs;
-            if ((nowMs - openMouthUnblinkingStartMs) >= 5500) {
-              cardiacOpenMouthTriggered = true;
-            }
-          } else {
-            openMouthUnblinkingStartMs = null;
-          }
+          const cardiacOpenMouthTriggered = false;
+          const lateralSlumpTriggered = false;
 
-          // 5) LATERAL HEAD SLUMP SLEEP: Steep sideways collapse (|roll| >= 38 deg) WITH closed eyes (or motionless freeze >= 4.0s)!
-          // (Simply tilting your head or phone while awake & blinking will NEVER trigger a false alarm!)
-          let lateralSlumpTriggered = false;
-          if (!inStartupWarmup && Math.abs(rollDeg) >= 38 && (eyesCurrentlyClosed || isCompletelyMotionless)) {
-            if (!lateralSlumpStartMs) lateralSlumpStartMs = nowMs;
-            const reqSlumpMs = eyesCurrentlyClosed ? 1100 : 4200;
-            if ((nowMs - lateralSlumpStartMs) >= reqSlumpMs) {
-              lateralSlumpTriggered = true;
-            }
-          } else {
-            lateralSlumpStartMs = null;
-          }
-
-          // 6) DOWNWARD HEAD-NOD BACKUP ( ONLY when dark sunglasses / dual high-beam glare hide eyes completely AND motionless nod >= 1.8s!)
+          // 4) DOWNWARD HEAD-NOD BACKUP (ONLY when dark sunglasses / dual high-beam glare hide eyes completely AND motionless nod >= 1.8s!)
           let headNodSleepTriggered = false;
           if (!inStartupWarmup && !isHeadTurnedCompletelyBack && bothEyesBlockedByGlareOrShades && pitchDeg <= -18.0 && isCompletelyMotionless) {
             if (!headNodStartMs) headNodStartMs = nowMs;
@@ -2120,27 +2093,22 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             // Clean 1.15s Day / 1.0s Night sustained eye-closure threshold -> zero false blink alarms, instant real sleep catch!
             const requiredCloseSec = isNightEnvironment ? 1.0 : 1.15;
 
-            // PRIORITY 1: CONFIRMED MEDICAL / SYNCOPE / STATUE-FROZEN OPEN-EYE TRANCE
-            if ((cardiacOpenMouthTriggered || lateralSlumpTriggered || openEyeTranceTriggered) && !wakeModalOpen && !sosModalOpen) {
-              const reason = cardiacOpenMouthTriggered
-                ? "cardiac_open_mouth_syncope"
-                : (lateralSlumpTriggered ? "lateral_head_slump" : "open_eye_trance");
+            // PRIORITY 1: 2-MINUTE (120s) CONTINUOUS OPEN-EYE UNBLINKING -> POSSIBLE HEART ATTACK ALARM
+            if (openEyeHeartAttack2MinTriggered && !wakeModalOpen && !sosModalOpen) {
               triggerAutomatedWakeAlarm(
-                eyesCurrentlyClosed ? requiredCloseSec : 0.0,
+                0.0,
                 rawEar,
                 pitchDeg,
                 leftOptics.maxPx,
                 rightOptics.maxPx,
                 bothEyesBlockedByGlareOrShades,
                 {
-                  reason,
+                  reason: "heart_attack_2min_open_eye",
                   rollDeg,
                   yawDeg,
                   marVal: mar,
                   noBlinkSec: noBlinkStareSec,
-                  gazeFrozen: isCompletelyMotionless,
-                  openMouthSec: openMouthUnblinkingStartMs ? (nowMs - openMouthUnblinkingStartMs) / 1000 : 0,
-                  slumpSec: lateralSlumpStartMs ? (nowMs - lateralSlumpStartMs) / 1000 : 0
+                  gazeFrozen: isCompletelyMotionless
                 }
               );
             }
@@ -2181,16 +2149,19 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
                     userConfirmedAwake(rawEar);
                   }
                 } else {
-                  if (!isCompletelyMotionless || recoveryBlinkCount >= 1) {
+                  if (recoveryBlinkCount >= 1) {
                     userConfirmedAwake(rawEar);
                   }
                 }
               }
 
               // 2) EVEN WHILE EMERGENCY CALL IS RINGING (after 10s!):
-              // Opening eyes immediately cuts the outgoing call & resumes calm monitoring!
+              // Opening eyes (or blinking after 2-min stare) immediately cuts the outgoing call & resumes calm monitoring!
               if (sosModalOpen && sosAutoEscalatedFromSleep && !bothEyesBlockedByGlareOrShades) {
-                if (!eyesCurrentlyClosed && effectiveBlink < 0.36) {
+                const recoveredFromCurrentReason = activeAlarmReason === "heart_attack_2min_open_eye"
+                  ? (recoveryBlinkCount >= 1)
+                  : (!eyesCurrentlyClosed && effectiveBlink < 0.36);
+                if (recoveredFromCurrentReason) {
                   if (!sosAwakeRecoveryStartMs) sosAwakeRecoveryStartMs = nowMs;
                   if ((nowMs - sosAwakeRecoveryStartMs) >= 280) {
                     autoCutOutgoingCallOnAwake(rawEar);
@@ -2280,15 +2251,9 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
       let spokenAlert = "Be Alert! Wake up immediately!";
       let reasonBanner = `<b>Open your eyes</b> or say <b>"I am awake"</b> within <b>10 seconds</b>`;
-      if (activeAlarmReason === "cardiac_open_mouth_syncope") {
-        spokenAlert = "Be Alert! Emergency distress detected! Respond immediately!";
-        reasonBanner = `<b>Unblinking open-mouth distress detected!</b> Blink, move upright, or tap below within <b>10 seconds</b>`;
-      } else if (activeAlarmReason === "lateral_head_slump" || activeAlarmReason === "sudden_cabin_collapse") {
-        spokenAlert = "Be Alert! Head slump detected! Sit upright immediately!";
-        reasonBanner = `<b>Sudden head slump detected!</b> Sit upright &amp; blink or tap below within <b>10 seconds</b>`;
-      } else if (activeAlarmReason === "open_eye_trance") {
-        spokenAlert = "Be Alert! Open eye trance detected! Blink and focus!";
-        reasonBanner = `<b>Open-eye stare without blinking detected!</b> Blink twice or tap below within <b>10 seconds</b>`;
+      if (activeAlarmReason === "heart_attack_2min_open_eye") {
+        spokenAlert = "Be Alert! Eyes open continuously for two minutes! Possible heart or medical emergency! Respond immediately!";
+        reasonBanner = `<b>Eyes open for 2 minutes without blinking — Possible Medical / Heart Emergency!</b> Blink or tap below within <b>10 seconds</b>`;
       }
 
       startAlarmAndBeAlertVoice("wake", spokenAlert);

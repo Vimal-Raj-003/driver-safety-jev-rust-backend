@@ -79,6 +79,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         // DriveGuard UI + Embedded DriveGuard Image Assets
         .route("/", get(mobile_preview::mobile_app_simulator_page))
         .route("/app", get(mobile_preview::mobile_app_simulator_page))
+        .route("/live-cam", get(mobile_preview::mobile_app_simulator_page))
         .route("/assets/images/driveguard_logo.jpg", get(asset_logo))
         .route("/assets/images/hero_sedan_front.jpg", get(asset_hero_sedan))
         .route("/assets/images/highway_car_rear.jpg", get(asset_highway_rear))
@@ -87,8 +88,12 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         // Auth & Driver Emergency Profile
         .route("/api/auth/register", post(user::register))
         .route("/api/auth/login", post(user::login))
-        .route("/api/profile", get(user::get_profile))
+        .route("/api/profile", get(user::get_profile).put(user::update_profile))
         .route("/api/profile/contacts", post(user::add_contact))
+        .route(
+            "/api/profile/contacts/:id/primary",
+            post(user::set_primary_contact),
+        )
         .route("/api/profile/contacts/:id", delete(user::delete_contact))
         // Driver Deep-Focus Lock & JEV Closed-Loop Sleep + Head-Turn Engine
         .route("/api/driver-focus/lock", post(jev::lock_driver_focus))
@@ -104,6 +109,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         // Hands-Free Whisper / Speech Voice Command Engine
         .route("/api/voice/command", post(voice::process_voice_command))
         // Travel, Speed, Night/Morning Vision & Live Telemetry
+        .route("/api/trips", get(trip::list_trips))
         .route("/api/trips/start", post(trip::start_trip))
         .route("/api/trips/:id/telemetry", post(trip::update_telemetry))
         .route("/api/trips/:id/end", post(trip::end_trip))

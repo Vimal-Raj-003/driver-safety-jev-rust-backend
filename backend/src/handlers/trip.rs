@@ -209,6 +209,25 @@ pub async fn end_trip(
     Ok(Json(trip))
 }
 
+/// GET /api/trips
+/// Lists recorded driving sessions for Trip History & Today's Driving Summary.
+pub async fn list_trips(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Trip>>, (StatusCode, Json<Value>)> {
+    let user_id = require_user_id(&headers, &state.config.jwt_secret)?;
+
+    let trips: Vec<Trip> = sqlx::query_as::<_, Trip>(
+        "SELECT * FROM trips WHERE user_id = $1 ORDER BY started_at DESC LIMIT 30",
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal_err)?;
+
+    Ok(Json(trips))
+}
+
 pub async fn get_trip_live_status(
     State(state): State<Arc<AppState>>,
     Path(trip_id): Path<Uuid>,

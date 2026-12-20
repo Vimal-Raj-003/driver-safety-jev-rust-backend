@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
+import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -484,7 +485,7 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${route.totalKm} • Simulated GPS Active',
+                                  '${route.totalKm} • ${widget.appState.isDriving ? "Eye Shield Active in Background" : "Live GPS Ready"}',
                                   style: const TextStyle(
                                     fontSize: 13,
                                     color: AppColors.textSecondary,
@@ -678,7 +679,7 @@ class SafetyCenterTabScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Nearby Emergency Assistance (Mock GPS)',
+                'Nearby Emergency Assistance (Live GPS)',
                 style: TextStyle(
                   fontSize: 17.5,
                   fontWeight: FontWeight.w800,
@@ -722,10 +723,15 @@ class SafetyCenterTabScreen extends StatelessWidget {
                         FilledButton.tonal(
                           onPressed: () {
                             Navigator.pop(ctx);
+                            VisionBridge.startEmergencyCall(
+                              phone: place.phone,
+                              contactName: place.name,
+                              dialNativeSheet: true,
+                            );
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
-                                  'Simulated Call dialing ${place.name} (${place.phone})...',
+                                  'Calling ${place.name} (${place.phone})...',
                                 ),
                               ),
                             );
@@ -980,7 +986,7 @@ class SafetyCenterTabScreen extends StatelessWidget {
 
           // Interactive Safety Alert Simulations Panel
           const Text(
-            'Test Safety Alert Screens (Simulated Demo)',
+            'Quick Emergency & Safety Alert Actions',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w800,

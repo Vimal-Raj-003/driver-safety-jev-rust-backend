@@ -1,58 +1,877 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
-
-  <!--
-    Uncomment the tag below to lay the app out underneath the parts of the
-    screen that the device obstructs, such as a display cutout, the rounded
-    corners of the screen, or a home indicator.
-
-    Without it, the browser keeps the app clear of them, and `SafeArea` and
-    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
-    screen, and it is up to the app to keep its own content out of the way,
-    which is what `SafeArea` is for.
-  -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
-
-  <!-- iOS meta tags & icons -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="DriveGuard — Driver Safety & Eye Alertness Companion">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="drivesafe_app">
+  <meta name="apple-mobile-web-app-title" content="DriveGuard">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>drivesafe_app</title>
+  <title>DriveGuard</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #EEF6FF; }
+    #dg-hidden-host {
+      position: fixed;
+      width: 2px;
+      height: 2px;
+      left: -10px;
+      top: -10px;
+      opacity: 0.01;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: -1;
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="dg-hidden-host">
+    <video id="dg-master-video" autoplay playsinline muted></video>
+    <canvas id="dg-luma-canvas" width="48" height="36"></canvas>
+    <canvas id="dg-deskew-canvas" width="384" height="384"></canvas>
+  </div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <script type="module">
+    let FaceLandmarkerClass = null;
+    let FilesetResolverClass = null;
+    let landmarker = null;
+    let landmarkerPromise = null;
+
+    async function ensureLandmarker() {
+      if (landmarker) return landmarker;
+      if (landmarkerPromise) return landmarkerPromise;
+      landmarkerPromise = (async () => {
+        try {
+          const visionPkg = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14");
+          FaceLandmarkerClass = visionPkg.FaceLandmarker;
+          FilesetResolverClass = visionPkg.FilesetResolver;
+          const fileset = await FilesetResolverClass.forVisionTasks(
+            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+          );
+          landmarker = await FaceLandmarkerClass.createFromOptions(fileset, {
+            baseOptions: {
+              modelAssetPath:
+                "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+            },
+            outputFaceBlendshapes: true,
+            outputFacialTransformationMatrixes: true,
+            runningMode: "VIDEO",
+            numFaces: 2
+          });
+          return landmarker;
+        } catch (err) {
+          console.warn("MediaPipe load error:", err);
+          landmarkerPromise = null;
+          return null;
+        }
+      })();
+      return landmarkerPromise;
+    }
+
+    // Pre-warm MediaPipe in background
+    setTimeout(() => { ensureLandmarker(); }, 600);
+
+    const masterVideo = document.getElementById("dg-master-video");
+    const lumaCanvas = document.getElementById("dg-luma-canvas");
+    const lumaCtx = lumaCanvas.getContext("2d", { willReadFrequently: true });
+    const deskewCanvas = document.getElementById("dg-deskew-canvas");
+    const deskewCtx = deskewCanvas.getContext("2d");
+
+    const LEFT_EYE = [33, 160, 158, 133, 153, 144];
+    const RIGHT_EYE = [362, 385, 387, 263, 373, 380];
+    const previewVideos = new Set();
+
+    let mediaStream = null;
+    let cameraActive = false;
+    let monitoringActive = false;
+    let monitoringPaused = false;
+    let audioEnabled = true;
+    let detectTimer = null;
+    let eventCallback = null;
+
+    // Biometric state
+    let monitoringStartedMs = 0;
+    let openEyeBaselineEar = 0.28;
+    let earHist = [];
+    let blinkHist = [];
+    let closedSinceMs = null;
+    let awakeOpenSinceMs = null;
+    let headTurnSinceMs = null;
+    let lastHealthyBlinkMs = performance.now();
+    let blinkDipActive = false;
+    let activeAlertMode = "none"; // 'none' | 'sleep' | 'heart_attack_2min' | 'distraction_60s'
+    let blinksDuringAlert = 0;
+    let callRingingActive = false;
+    let lastEmitMs = 0;
+
+    // Audio / Siren / Outgoing Call Ringback
+    let audioCtx = null;
+    let sirenTimer = null;
+    let callRingTimer = null;
+    let geoWatchId = null;
+    let speechRec = null;
+
+    function dist2d(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function calcEar(lm, idx) {
+      const v1 = dist2d(lm[idx[1]], lm[idx[5]]);
+      const v2 = dist2d(lm[idx[2]], lm[idx[4]]);
+      const h = dist2d(lm[idx[0]], lm[idx[3]]);
+      return h > 0.0001 ? (v1 + v2) / (2.0 * h) : 0.30;
+    }
+
+    function median3(arr, val) {
+      arr.push(val);
+      if (arr.length > 3) arr.shift();
+      const s = [...arr].sort((a, b) => a - b);
+      return s[Math.floor(s.length / 2)];
+    }
+
+    function getBlendshape(result, name) {
+      const cats = result?.faceBlendshapes?.[0]?.categories;
+      if (!cats) return 0;
+      const item = cats.find((c) => c.categoryName === name);
+      return item ? item.score : 0;
+    }
+
+    function measureCabinLuxAndGlare() {
+      if (!masterVideo.videoWidth) return { lux: 110, isNight: false, leftGlare: 60, rightGlare: 60 };
+      lumaCtx.drawImage(masterVideo, 0, 0, 48, 36);
+      const data = lumaCtx.getImageData(0, 0, 48, 36).data;
+      let sum = 0;
+      let leftMax = 0;
+      let rightMax = 0;
+      for (let y = 0; y < 36; y++) {
+        for (let x = 0; x < 48; x++) {
+          const i = (y * 48 + x) * 4;
+          const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          sum += lum;
+          if (y >= 10 && y <= 24) {
+            if (x < 24 && lum > leftMax) leftMax = lum;
+            if (x >= 24 && lum > rightMax) rightMax = lum;
+          }
+        }
+      }
+      const avgLuma = sum / (48 * 36);
+      const hr = new Date().getHours() + new Date().getMinutes() / 60.0;
+      const clockNight = hr >= 18.5 || hr < 6.0;
+      const isNight = clockNight || avgLuma < 48;
+      return {
+        lux: Math.round(avgLuma * 1.4),
+        isNight,
+        leftGlare: Math.round(leftMax),
+        rightGlare: Math.round(rightMax)
+      };
+    }
+
+    function rotateAroundEyesCanvas(deg, eyeMidX, eyeMidY) {
+      const vw = masterVideo.videoWidth || 640;
+      const vh = masterVideo.videoHeight || 480;
+      const cw = 384;
+      const ch = 384;
+      const px = (typeof eyeMidX === "number" ? eyeMidX : 0.5) * cw;
+      const py = (typeof eyeMidY === "number" ? eyeMidY : 0.45) * ch;
+      deskewCtx.save();
+      deskewCtx.fillStyle = "#111827";
+      deskewCtx.fillRect(0, 0, cw, ch);
+      deskewCtx.translate(cw * 0.5, ch * 0.46);
+      deskewCtx.rotate((deg * Math.PI) / 180.0);
+      deskewCtx.translate(-px, -py);
+      deskewCtx.drawImage(masterVideo, 0, 0, vw, vh, 0, 0, cw, ch);
+      deskewCtx.restore();
+      return deskewCanvas;
+    }
+
+    function emitToDart(payload) {
+      if (typeof eventCallback === "function") {
+        try {
+          eventCallback(JSON.stringify(payload));
+        } catch (e) {
+          console.warn("Dart callback error:", e);
+        }
+      }
+    }
+
+    function ensureAudioCtx() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function speakVoiceAlert(text) {
+      if (!audioEnabled || !("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.04;
+        u.pitch = 1.08;
+        u.volume = 1.0;
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
+    }
+
+    function playDualHarmonicBurst() {
+      if (!audioEnabled) return;
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(0.42, now);
+      masterGain.gain.exponentialRampToValueAtTime(0.01, now + 0.62);
+      masterGain.connect(ctx.destination);
+
+      const osc1 = ctx.createOscillator();
+      osc1.type = "sawtooth";
+      osc1.frequency.setValueAtTime(980, now);
+      osc1.frequency.setValueAtTime(1320, now + 0.28);
+      osc1.connect(masterGain);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = "square";
+      osc2.frequency.setValueAtTime(1960, now);
+      osc2.frequency.setValueAtTime(2480, now + 0.28);
+      osc2.connect(masterGain);
+
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.64);
+      osc2.stop(now + 0.64);
+    }
+
+    function startLoudAlarm(mode = "sleep") {
+      stopLoudAlarm();
+      if (!audioEnabled) return;
+      playDualHarmonicBurst();
+      if (mode === "distraction_60s") {
+        speakVoiceAlert("Be Alert! Look forward at the road!");
+      } else if (mode === "heart_attack_2min") {
+        speakVoiceAlert("Be Alert! Eyes open without blinking for two minutes! Respond now!");
+      } else {
+        speakVoiceAlert("Be Alert! Wake up and watch the road!");
+      }
+      if (navigator.vibrate) {
+        try { navigator.vibrate([400, 150, 400, 150, 500]); } catch (_) {}
+      }
+      let tick = 0;
+      sirenTimer = setInterval(() => {
+        tick++;
+        playDualHarmonicBurst();
+        if (tick % 3 === 0) {
+          speakVoiceAlert(
+            mode === "distraction_60s"
+              ? "Look forward at the road!"
+              : "Be Alert! Open your eyes!"
+          );
+        }
+      }, 950);
+    }
+
+    function stopLoudAlarm() {
+      if (sirenTimer) {
+        clearInterval(sirenTimer);
+        sirenTimer = null;
+      }
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    function startOutgoingCallAudio(phone, contactName) {
+      stopLoudAlarm();
+      stopOutgoingCallAudio();
+      callRingingActive = true;
+      const ctx = ensureAudioCtx();
+      const ringOnce = () => {
+        if (!ctx || !callRingingActive) return;
+        const now = ctx.currentTime;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.18, now);
+        g.gain.setValueAtTime(0.001, now + 1.4);
+        g.connect(ctx.destination);
+        const o1 = ctx.createOscillator();
+        const o2 = ctx.createOscillator();
+        o1.frequency.value = 400;
+        o2.frequency.value = 425;
+        o1.connect(g);
+        o2.connect(g);
+        o1.start(now);
+        o2.start(now);
+        o1.stop(now + 1.45);
+        o2.stop(now + 1.45);
+      };
+      ringOnce();
+      callRingTimer = setInterval(ringOnce, 3000);
+      speakVoiceAlert("Calling emergency family contact " + (contactName || "") + " with live location.");
+    }
+
+    function stopOutgoingCallAudio() {
+      callRingingActive = false;
+      if (callRingTimer) {
+        clearInterval(callRingTimer);
+        callRingTimer = null;
+      }
+    }
+
+    function bindStreamToPreviews() {
+      for (const vid of previewVideos) {
+        if (mediaStream && vid.srcObject !== mediaStream) {
+          vid.srcObject = mediaStream;
+          vid.play().catch(() => {});
+        }
+      }
+    }
+
+    async function startCameraStream() {
+      if (cameraActive && mediaStream) {
+        bindStreamToPreviews();
+        return true;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        emitToDart({ type: "camera_status", granted: false, reason: "unsupported" });
+        return false;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        masterVideo.srcObject = mediaStream;
+        await masterVideo.play().catch(() => {});
+        cameraActive = true;
+        bindStreamToPreviews();
+        emitToDart({ type: "camera_status", granted: true });
+        ensureLandmarker();
+        return true;
+      } catch (err) {
+        cameraActive = false;
+        emitToDart({ type: "camera_status", granted: false, reason: String(err) });
+        return false;
+      }
+    }
+
+    function stopCameraStream() {
+      cameraActive = false;
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      masterVideo.srcObject = null;
+      for (const vid of previewVideos) {
+        vid.srcObject = null;
+      }
+    }
+
+    function startVoiceWakeListener() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR || speechRec) return;
+      try {
+        speechRec = new SR();
+        speechRec.continuous = true;
+        speechRec.interimResults = true;
+        speechRec.lang = "en-IN";
+        speechRec.onresult = (ev) => {
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const txt = ev.results[i][0].transcript.toLowerCase();
+            if (
+              txt.includes("awake") ||
+              txt.includes("alert") ||
+              txt.includes("safe") ||
+              txt.includes("cancel") ||
+              txt.includes("okay")
+            ) {
+              if (activeAlertMode !== "none" || callRingingActive) {
+                triggerAwakeRecovery("voice_command");
+              }
+            } else if (txt.includes("help") || txt.includes("emergency") || txt.includes("sos")) {
+              emitToDart({ type: "voice_sos" });
+            }
+          }
+        };
+        speechRec.onend = () => {
+          if (monitoringActive && speechRec) {
+            try { speechRec.start(); } catch (_) {}
+          }
+        };
+        speechRec.start();
+      } catch (_) {
+        speechRec = null;
+      }
+    }
+
+    function stopVoiceWakeListener() {
+      if (speechRec) {
+        const r = speechRec;
+        speechRec = null;
+        try { r.stop(); } catch (_) {}
+      }
+    }
+
+    function triggerAwakeRecovery(source = "eyes_opened") {
+      activeAlertMode = "none";
+      blinksDuringAlert = 0;
+      closedSinceMs = null;
+      headTurnSinceMs = null;
+      lastHealthyBlinkMs = performance.now();
+      stopLoudAlarm();
+      const wasCalling = callRingingActive;
+      stopOutgoingCallAudio();
+      emitToDart({
+        type: "awake_recovered",
+        source,
+        cutCall: wasCalling
+      });
+    }
+
+    async function runVisionTick() {
+      if (!monitoringActive || monitoringPaused || !cameraActive) return;
+      if (masterVideo.readyState < 2) return;
+
+      const lmModel = await ensureLandmarker();
+      if (!lmModel) return;
+
+      const now = performance.now();
+      const cabin = measureCabinLuxAndGlare();
+      let res = null;
+      try {
+        res = lmModel.detectForVideo(masterVideo, now);
+      } catch (_) {
+        return;
+      }
+
+      if (!res || !res.faceLandmarks || res.faceLandmarks.length === 0) {
+        // Fallback sweep +/- 34 deg in case head is strongly tilted sideways
+        for (const angle of [-32, 32]) {
+          try {
+            const c = rotateAroundEyesCanvas(angle, 0.5, 0.46);
+            const tiltedRes = lmModel.detectForVideo(c, performance.now());
+            if (tiltedRes && tiltedRes.faceLandmarks && tiltedRes.faceLandmarks.length > 0) {
+              res = tiltedRes;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+
+      if (!res || !res.faceLandmarks || res.faceLandmarks.length === 0) {
+        closedSinceMs = null;
+        if (now - lastEmitMs > 450) {
+          lastEmitMs = now;
+          emitToDart({
+            type: "telemetry",
+            faceDetected: false,
+            ear: openEyeBaselineEar,
+            eyeClosedSec: 0,
+            noBlinkSec: 0,
+            rollDeg: 0,
+            yawDeg: 0,
+            pitchDeg: 0,
+            headPose: "Searching Face",
+            eyeLabel: "Align Face",
+            isNight: cabin.isNight,
+            lux: cabin.lux
+          });
+        }
+        return;
+      }
+
+      // Select primary driver face (largest bounding area)
+      let lm = res.faceLandmarks[0];
+      if (res.faceLandmarks.length > 1) {
+        let bestArea = 0;
+        let bestIdx = 0;
+        res.faceLandmarks.forEach((f, idx) => {
+          const w = Math.abs(f[454].x - f[234].x);
+          const h = Math.abs(f[152].y - f[10].y);
+          if (w * h > bestArea) {
+            bestArea = w * h;
+            bestIdx = idx;
+          }
+        });
+        lm = res.faceLandmarks[bestIdx];
+      }
+
+      // Measure 2D geometric eye-line roll angle
+      const outerL = lm[33];
+      const outerR = lm[263];
+      const rawEyeRollDeg = (Math.atan2(outerR.y - outerL.y, outerR.x - outerL.x) * 180.0) / Math.PI;
+      const eyeMidX = (outerL.x + outerR.x) * 0.5;
+      const eyeMidY = (outerL.y + outerR.y) * 0.5;
+
+      // HEAD TILT EYE-FOCUS RULE:
+      // If head is tilted >= 18 deg, counter-rotate around the exact eye midpoint so eyelid closure
+      // is focused & measured upright — NEVER trigger an alarm just for tilting head!
+      let activeRes = res;
+      let activeLm = lm;
+      const isHeadTilted = Math.abs(rawEyeRollDeg) >= 18.0;
+      if (isHeadTilted) {
+        try {
+          const alignedCanvas = rotateAroundEyesCanvas(-rawEyeRollDeg, eyeMidX, eyeMidY);
+          const deskewed = lmModel.detectForVideo(alignedCanvas, performance.now());
+          if (deskewed && deskewed.faceLandmarks && deskewed.faceLandmarks.length > 0) {
+            activeRes = deskewed;
+            activeLm = deskewed.faceLandmarks[0];
+          }
+        } catch (_) {}
+      }
+
+      // Estimate yaw & pitch cleanly from facial geometry
+      const nose = activeLm[1];
+      const leftCheek = activeLm[234];
+      const rightCheek = activeLm[454];
+      const faceW = Math.max(0.05, Math.abs(rightCheek.x - leftCheek.x));
+      const noseRatio = (nose.x - leftCheek.x) / faceW; // 0.5 = straight ahead
+      const yawDeg = (noseRatio - 0.5) * 155.0;
+
+      const forehead = activeLm[10];
+      const chin = activeLm[152];
+      const faceH = Math.max(0.05, Math.abs(chin.y - forehead.y));
+      const eyeToNoseRatio = (nose.y - ((activeLm[33].y + activeLm[263].y) * 0.5)) / faceH;
+      const pitchDeg = (0.18 - eyeToNoseRatio) * 130.0;
+
+      // Near-eye perspective weighting so angled sleeping is caught accurately
+      const earL = calcEar(activeLm, LEFT_EYE);
+      const earR = calcEar(activeLm, RIGHT_EYE);
+      let rawCombinedEar = (earL + earR) * 0.5;
+      if (Math.abs(yawDeg) >= 18.0) {
+        rawCombinedEar = yawDeg > 0 ? earL * 0.88 + earR * 0.12 : earR * 0.88 + earL * 0.12;
+      }
+
+      const blinkL = getBlendshape(activeRes, "eyeBlinkLeft");
+      const blinkR = getBlendshape(activeRes, "eyeBlinkRight");
+      const rawEffectiveBlink =
+        Math.abs(yawDeg) >= 18.0
+          ? (yawDeg > 0 ? blinkL * 0.88 + blinkR * 0.12 : blinkR * 0.88 + blinkL * 0.12)
+          : (blinkL + blinkR) * 0.5;
+
+      const jawOpen = getBlendshape(activeRes, "jawOpen");
+      const smile =
+        (getBlendshape(activeRes, "mouthSmileLeft") + getBlendshape(activeRes, "mouthSmileRight")) * 0.5;
+      const isTalkingOrSmiling = jawOpen >= 0.22 || smile >= 0.34;
+
+      // 100ms fast natural blink detector on UN-MEDIANED signal
+      const isFastBlinkDip =
+        rawEffectiveBlink >= 0.24 || rawCombinedEar < openEyeBaselineEar * 0.80;
+      if (isFastBlinkDip && !blinkDipActive) {
+        blinkDipActive = true;
+      } else if (!isFastBlinkDip && blinkDipActive) {
+        blinkDipActive = false;
+        lastHealthyBlinkMs = now;
+        if (activeAlertMode === "heart_attack_2min") {
+          blinksDuringAlert++;
+          if (blinksDuringAlert >= 1) {
+            triggerAwakeRecovery("conscious_blink_after_2min_stare");
+            return;
+          }
+        }
+      }
+
+      const smoothEar = median3(earHist, rawCombinedEar);
+      const smoothBlink = median3(blinkHist, rawEffectiveBlink);
+
+      // Personal open-eye baseline auto-calibration
+      if (smoothBlink < 0.18 && smoothEar > 0.19 && smoothEar < 0.44 && Math.abs(yawDeg) < 28) {
+        openEyeBaselineEar = openEyeBaselineEar * 0.96 + smoothEar * 0.04;
+      }
+
+      const inWarmup = now - monitoringStartedMs < 2400;
+
+      // Backward head-turn check (|yaw| >= 62 deg)
+      const isTurnedBackward = Math.abs(yawDeg) >= 62.0;
+      let headTurnSec = 0;
+      if (isTurnedBackward) {
+        if (!headTurnSinceMs) headTurnSinceMs = now;
+        headTurnSec = (now - headTurnSinceMs) / 1000.0;
+        closedSinceMs = null; // Suppress false eye-closed alarm when turned back!
+        if (!inWarmup && headTurnSec >= 60.0 && activeAlertMode !== "distraction_60s") {
+          activeAlertMode = "distraction_60s";
+          startLoudAlarm("distraction_60s");
+          emitToDart({
+            type: "distraction_60s",
+            headTurnSec: Number(headTurnSec.toFixed(1)),
+            yawDeg: Number(yawDeg.toFixed(1))
+          });
+        }
+      } else {
+        headTurnSinceMs = null;
+        if (activeAlertMode === "distraction_60s") {
+          triggerAwakeRecovery("turned_forward");
+          return;
+        }
+      }
+
+      // Multi-signal closed-eye sleep confirmation (resistant to glasses & smiling cheek squint)
+      const blinkThreshold = isTalkingOrSmiling ? 0.62 : 0.50;
+      const isEyesTrulyClosed =
+        !isTurnedBackward &&
+        (smoothBlink >= blinkThreshold ||
+          (smoothBlink >= 0.38 && smoothEar < openEyeBaselineEar * (isTalkingOrSmiling ? 0.54 : 0.63)));
+
+      let eyeClosedSec = 0;
+      const sleepThresholdSec = cabin.isNight ? 1.0 : 1.15;
+
+      if (isEyesTrulyClosed) {
+        awakeOpenSinceMs = null;
+        if (!closedSinceMs) closedSinceMs = now;
+        eyeClosedSec = (now - closedSinceMs) / 1000.0;
+
+        if (!inWarmup && eyeClosedSec >= sleepThresholdSec && activeAlertMode !== "sleep") {
+          activeAlertMode = "sleep";
+          startLoudAlarm("sleep");
+          emitToDart({
+            type: "drowsiness_detected",
+            eyeClosedSec: Number(eyeClosedSec.toFixed(2)),
+            ear: Number(smoothEar.toFixed(3)),
+            rollDeg: Number(rawEyeRollDeg.toFixed(1)),
+            tiltedAndSleeping: isHeadTilted,
+            isNight: cabin.isNight,
+            lux: cabin.lux
+          });
+        }
+      } else {
+        closedSinceMs = null;
+        // Instant 250ms eye-open awake recovery (silences alarm AND cuts ongoing emergency call!)
+        if (activeAlertMode === "sleep" || (callRingingActive && activeAlertMode !== "heart_attack_2min")) {
+          if (!awakeOpenSinceMs) awakeOpenSinceMs = now;
+          if (now - awakeOpenSinceMs >= 250) {
+            awakeOpenSinceMs = null;
+            triggerAwakeRecovery("eyes_opened");
+            return;
+          }
+        } else {
+          awakeOpenSinceMs = null;
+        }
+      }
+
+      // STRICT 2-MINUTE (120.0 SECONDS) CONTINUOUS OPEN-EYE UNBLINKING HEART-ATTACK RULE
+      const noBlinkSec = isEyesTrulyClosed ? 0 : (now - lastHealthyBlinkMs) / 1000.0;
+      if (!inWarmup && !isEyesTrulyClosed && !isTurnedBackward && noBlinkSec >= 120.0) {
+        if (activeAlertMode !== "heart_attack_2min") {
+          activeAlertMode = "heart_attack_2min";
+          blinksDuringAlert = 0;
+          startLoudAlarm("heart_attack_2min");
+          emitToDart({
+            type: "heart_attack_2min",
+            noBlinkSec: Number(noBlinkSec.toFixed(1)),
+            ear: Number(smoothEar.toFixed(3)),
+            isNight: cabin.isNight,
+            lux: cabin.lux
+          });
+        }
+      }
+
+      let headPoseText = "Facing Road";
+      if (isTurnedBackward) {
+        headPoseText = "Turned Back (" + Math.round(headTurnSec) + "s)";
+      } else if (isHeadTilted) {
+        headPoseText = "Tilted • Eyes Focused";
+      } else if (pitchDeg <= -14) {
+        headPoseText = "Head Lowered";
+      }
+
+      let eyeLabel = "Open";
+      if (isEyesTrulyClosed) {
+        eyeLabel = "Closed (" + eyeClosedSec.toFixed(1) + "s)";
+      } else if (noBlinkSec >= 90) {
+        eyeLabel = "No Blink (" + Math.round(noBlinkSec) + "s)";
+      }
+
+      if (now - lastEmitMs >= 320) {
+        lastEmitMs = now;
+        emitToDart({
+          type: "telemetry",
+          faceDetected: true,
+          ear: Number(smoothEar.toFixed(2)),
+          eyeClosedSec: Number(eyeClosedSec.toFixed(2)),
+          noBlinkSec: Number(noBlinkSec.toFixed(1)),
+          rollDeg: Number(rawEyeRollDeg.toFixed(1)),
+          yawDeg: Number(yawDeg.toFixed(1)),
+          pitchDeg: Number(pitchDeg.toFixed(1)),
+          headTurnSec: Number(headTurnSec.toFixed(1)),
+          headPose: headPoseText,
+          eyeLabel,
+          isNight: cabin.isNight,
+          lux: cabin.lux
+        });
+      }
+    }
+
+    function startGeolocationWatcher() {
+      if (!navigator.geolocation || geoWatchId !== null) return;
+      try {
+        geoWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            const spdMs = pos.coords.speed;
+            const speedKmh = typeof spdMs === "number" && spdMs >= 0 ? Math.round(spdMs * 3.6) : -1;
+            emitToDart({
+              type: "gps",
+              granted: true,
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              speedKmh
+            });
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 4000, timeout: 10000 }
+        );
+      } catch (_) {}
+    }
+
+    function stopGeolocationWatcher() {
+      if (geoWatchId !== null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(geoWatchId); } catch (_) {}
+        geoWatchId = null;
+      }
+    }
+
+    window.DriveGuardVision = {
+      registerCallback(cb) {
+        eventCallback = cb;
+      },
+      attachPreviewElement(container) {
+        if (!container) return;
+        container.style.pointerEvents = "none";
+        container.innerHTML = "";
+        const vid = document.createElement("video");
+        vid.autoplay = true;
+        vid.playsInline = true;
+        vid.muted = true;
+        vid.setAttribute("playsinline", "true");
+        vid.style.width = "100%";
+        vid.style.height = "100%";
+        vid.style.objectFit = "cover";
+        vid.style.transform = "scaleX(-1)";
+        vid.style.borderRadius = "20px";
+        vid.style.pointerEvents = "none";
+        container.appendChild(vid);
+        previewVideos.add(vid);
+        if (mediaStream) {
+          vid.srcObject = mediaStream;
+          vid.play().catch(() => {});
+        } else {
+          startCameraStream();
+        }
+      },
+      async requestCameraAccess() {
+        ensureAudioCtx();
+        return await startCameraStream();
+      },
+      requestLocationAccess() {
+        if (!navigator.geolocation) return;
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            emitToDart({
+              type: "gps",
+              granted: true,
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              speedKmh: typeof pos.coords.speed === "number" && pos.coords.speed >= 0
+                ? Math.round(pos.coords.speed * 3.6)
+                : -1
+            });
+            startGeolocationWatcher();
+          },
+          (err) => {
+            emitToDart({ type: "gps", granted: false, reason: String(err.message || err) });
+          },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      },
+      async startDrivingMonitor() {
+        ensureAudioCtx();
+        const ok = await startCameraStream();
+        monitoringActive = true;
+        monitoringPaused = false;
+        monitoringStartedMs = performance.now();
+        lastHealthyBlinkMs = performance.now();
+        closedSinceMs = null;
+        headTurnSinceMs = null;
+        activeAlertMode = "none";
+        if (detectTimer) clearInterval(detectTimer);
+        detectTimer = setInterval(runVisionTick, 95); // ~10.5 FPS ultra-low battery mode
+        startGeolocationWatcher();
+        startVoiceWakeListener();
+        return ok;
+      },
+      setPaused(paused) {
+        monitoringPaused = !!paused;
+        if (monitoringPaused) {
+          stopLoudAlarm();
+        } else {
+          lastHealthyBlinkMs = performance.now();
+          closedSinceMs = null;
+        }
+      },
+      stopDrivingMonitor() {
+        monitoringActive = false;
+        monitoringPaused = false;
+        activeAlertMode = "none";
+        if (detectTimer) {
+          clearInterval(detectTimer);
+          detectTimer = null;
+        }
+        stopLoudAlarm();
+        stopOutgoingCallAudio();
+        stopVoiceWakeListener();
+        stopGeolocationWatcher();
+      },
+      stopCameraCompletely() {
+        this.stopDrivingMonitor();
+        stopCameraStream();
+      },
+      setAudioEnabled(enabled) {
+        audioEnabled = !!enabled;
+        if (!audioEnabled) stopLoudAlarm();
+      },
+      acknowledgeAwakeFromUi() {
+        activeAlertMode = "none";
+        closedSinceMs = null;
+        headTurnSinceMs = null;
+        lastHealthyBlinkMs = performance.now();
+        stopLoudAlarm();
+        stopOutgoingCallAudio();
+      },
+      triggerLoudAlarmFromUi(mode) {
+        ensureAudioCtx();
+        startLoudAlarm(mode || "sleep");
+      },
+      startEmergencyCall(phone, contactName, dialNativeSheet) {
+        ensureAudioCtx();
+        startOutgoingCallAudio(phone, contactName);
+        if (dialNativeSheet && phone) {
+          const clean = String(phone).replace(/[^\d+]/g, "");
+          if (clean.length >= 3) {
+            try {
+              const a = document.createElement("a");
+              a.href = "tel:" + clean;
+              a.style.display = "none";
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(() => a.remove(), 500);
+            } catch (_) {}
+          }
+        }
+      },
+      cutEmergencyCall() {
+        stopOutgoingCallAudio();
+        stopLoudAlarm();
+      },
+      openExternalUrl(url) {
+        if (!url) return;
+        try { window.open(url, "_blank", "noopener"); } catch (_) {}
+      }
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

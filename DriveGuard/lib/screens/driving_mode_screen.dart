@@ -213,7 +213,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                   child: Row(
                     children: [
                       const Text(
-                        'Demo Speed',
+                        'Speed',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -427,11 +427,14 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                   child: SingleChildScrollView(
                     child: Column(
                       children: [
-                        // Main Animated Driver Camera Card + "Eyes Open" Badge
+                        // Main Live Driver Camera Card + Eye Alertness Badge
                         DriverFaceMonitorCard(
                           status: s.monitoringStatus,
                           height: 262,
                           showStatusPill: true,
+                          useLiveCamera: true,
+                          isNightMode: s.isNightEnvironment,
+                          customPillText: s.cameraStatusPillText,
                         ),
                         const SizedBox(height: 20),
 
@@ -479,7 +482,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text(
-                                    'Blink & Attention Telemetry (Simulated)',
+                                    'Eye Alertness & Blink Telemetry',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
@@ -487,9 +490,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                                     ),
                                   ),
                                   Text(
-                                    s.monitoringStatus == MonitoringStatus.normal
-                                        ? 'EAR: 0.31 • Stable'
-                                        : 'EAR: 0.12 • ALERT!',
+                                    'EAR: ${s.liveEar.toStringAsFixed(2)} • ${s.isNightEnvironment ? "Night Mode" : "Day Mode"}',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
@@ -590,7 +591,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
           const Padding(
             padding: EdgeInsets.only(left: 4, bottom: 6),
             child: Text(
-              'SIMULATE AI DETECTION STATES (DEMO):',
+              'QUICK SAFETY ALERT TRIGGERS:',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w800,

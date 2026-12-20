@@ -8,10 +8,11 @@ Tests:
 """
 
 import json
+import sys
 import urllib.request
 import uuid
 
-BASE_URL = "http://127.0.0.1:8090"
+BASE_URL = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://127.0.0.1:8090"
 
 
 def api_call(method: str, path: str, payload=None, token=None):
@@ -217,8 +218,8 @@ def main():
     assert any("FULL_GLARE_OR_SUNGLASSES_HEAD_NOD_BACKUP_TRIGGERED" in r for r in shades_backup["verification"]["matched_rules"])
     print("Full-Glare / Dark Sunglasses Head-Nod Backup Passed:", shades_backup["verification"]["matched_rules"])
 
-    print("\n=== 4F. OPEN-EYE MICROSLEEP / DREAM TRANCE (Eyes OPEN EAR=0.33, 0 blinks for 19.5s + Frozen Gaze -> Caught!) ===")
-    _, open_eye_sleep = api_call(
+    print("\n=== 4F. HEAD TILTED ALONE (Head Roll -42 deg, Eyes OPEN EAR=0.31 -> MUST FOCUS EYES & STAY SILENT!) ===")
+    _, head_tilt_awake = api_call(
         "POST",
         "/api/jev/evaluate",
         {
@@ -227,10 +228,9 @@ def main():
             "seat_zone": "driver_primary_roi",
             "driver_face_confidence": 0.97,
             "eye_closed_sec": 0.0,
-            "ear_value": 0.33,
-            "no_blink_stare_sec": 19.5,
-            "gaze_frozen": True,
-            "speed_kmh": 76.0,
+            "ear_value": 0.31,
+            "head_roll_deg": -42.0,
+            "speed_kmh": 74.0,
             "ambient_light_lux": 115.0,
             "client_local_hour": 14,
             "latitude": 11.0207,
@@ -238,25 +238,71 @@ def main():
         },
         token=token,
     )
-    assert open_eye_sleep["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
-    assert any("OPEN_EYE_MICROSLEEP_ZERO_BLINK_TRANCE" in r for r in open_eye_sleep["verification"]["matched_rules"])
-    print("Open-Eye Microsleep / Trance Caught:", open_eye_sleep["verification"]["matched_rules"])
+    assert head_tilt_awake["verification"]["jev_decision"] == "SAFE_CONTINUE_MONITORING"
+    assert head_tilt_awake["verification"]["beep_alarm"]["trigger_beep_alarm"] is False
+    assert any("HEAD_TILTED_EYE_FOCUS_LOCKED" in r for r in head_tilt_awake["verification"]["matched_rules"])
+    print("Head Tilt Alone (Awake) Silent Eye-Focus Verified:", head_tilt_awake["verification"]["matched_rules"])
 
-    print("\n=== 4G. CARDIAC / CHEST-PAIN SYNCOPE (Eyes OPEN EAR=0.31, Mouth Open MAR=0.44 + No Blink 4.2s + Lateral Slump -34 deg -> Caught!) ===")
-    _, cardiac_slump = api_call(
+    print("\n=== 4F2. HEAD TILTED + SLEEPING (Head Roll -42 deg + Eyes Closed 1.25s -> MUST RING ALARM!) ===")
+    _, head_tilt_sleep = api_call(
         "POST",
         "/api/jev/evaluate",
         {
             "trip_id": trip_id,
             "driver_focus_locked": True,
             "seat_zone": "driver_primary_roi",
-            "driver_face_confidence": 0.95,
+            "driver_face_confidence": 0.97,
+            "eye_closed_sec": 1.25,
+            "ear_value": 0.08,
+            "head_roll_deg": -42.0,
+            "speed_kmh": 74.0,
+            "ambient_light_lux": 115.0,
+            "client_local_hour": 14,
+            "latitude": 11.0207,
+            "longitude": 76.9606,
+        },
+        token=token,
+    )
+    assert head_tilt_sleep["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    assert head_tilt_sleep["verification"]["beep_alarm"]["trigger_beep_alarm"] is True
+    print("Head Tilt + Sleeping Alarm Verified:", head_tilt_sleep["verification"]["beep_alarm"]["screen_wake_prompt"])
+
+    print("\n=== 4G. CONTINUOUS OPEN EYES < 2 MINUTES (48s Open Unblinking -> MUST NOT FALSE ALARM!) ===")
+    _, open_eye_48s = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.97,
             "eye_closed_sec": 0.0,
-            "ear_value": 0.31,
-            "mar_value": 0.44,
-            "open_mouth_unblinking_sec": 4.2,
-            "head_roll_deg": -34.0,
-            "lateral_slump_sec": 1.9,
+            "ear_value": 0.32,
+            "no_blink_stare_sec": 48.0,
+            "speed_kmh": 72.0,
+            "ambient_light_lux": 110.0,
+            "client_local_hour": 14,
+            "latitude": 11.0208,
+            "longitude": 76.9607,
+        },
+        token=token,
+    )
+    assert open_eye_48s["verification"]["jev_decision"] == "SAFE_CONTINUE_MONITORING"
+    assert open_eye_48s["verification"]["beep_alarm"]["trigger_beep_alarm"] is False
+    print("Open Eyes < 2 Min (48s) No-False-Alarm Verified:", open_eye_48s["verification"]["jev_decision"])
+
+    print("\n=== 4G2. 2-MINUTE (122s) CONTINUOUS OPEN EYES -> POSSIBLE HEART ATTACK ALARM TRIGGERED! ===")
+    _, heart_attack_2m = api_call(
+        "POST",
+        "/api/jev/evaluate",
+        {
+            "trip_id": trip_id,
+            "driver_focus_locked": True,
+            "seat_zone": "driver_primary_roi",
+            "driver_face_confidence": 0.96,
+            "eye_closed_sec": 0.0,
+            "ear_value": 0.32,
+            "no_blink_stare_sec": 122.0,
             "speed_kmh": 64.0,
             "ambient_light_lux": 110.0,
             "client_local_hour": 14,
@@ -265,9 +311,9 @@ def main():
         },
         token=token,
     )
-    assert cardiac_slump["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
-    assert any("CARDIAC_OR_SYNCOPAL_DISTRESS_DETECTED" in r for r in cardiac_slump["verification"]["matched_rules"])
-    print("Cardiac / Open-Mouth Unblinking Slump Caught:", cardiac_slump["verification"]["matched_rules"])
+    assert heart_attack_2m["verification"]["jev_decision"] == "TRIGGER_BEEP_ALARM"
+    assert any("POSSIBLE_HEART_ATTACK_2MIN_CONTINUOUS_OPEN_EYE" in r for r in heart_attack_2m["verification"]["matched_rules"])
+    print("2-Minute Continuous Open-Eye Heart-Attack Rule Verified:", heart_attack_2m["verification"]["matched_rules"])
 
     print("\n=== 4H. 360-ANGLE SIDEWAYS SLEEPING (Head angled 44 deg sideways, Near-Eye Closed 1.2s -> Caught, NOT suppressed!) ===")
     _, side_angle_sleep = api_call(

@@ -374,8 +374,16 @@ def main():
     assert sos_esc["loop_state"] == "SOS_ESCALATED"
     call_action = sos_esc["family_and_emergency_call_action"]
     assert call_action["call_family_number"] == "9876509999"
+    incident_id_2 = sos_esc["incident"]["id"]
     print("SOS Escalated! Family Direct Call ->", call_action["family_contact_name"], call_action["call_family_number"])
     print("Live Emergency Map ->", sos_esc["live_tracking_url"])
+
+    print("\n=== 7. DRIVER WAKES UP FROM RINGING & OPENS EYES -> AUTO-CUT ONGOING CALL & RESUME MONITORING ===")
+    res_status, resolved_inc = api_call("POST", f"/api/sos/{incident_id_2}/resolve", {}, token=token)
+    assert res_status == 200 and resolved_inc["status"] == "resolved"
+    _, trip_after_cut = api_call("GET", f"/api/trips/{trip_id}/status")
+    assert trip_after_cut["trip"]["status"] == "driving"
+    print("Call Auto-Cut & Trip Resumed to Driving Status:", trip_after_cut["trip"]["status"])
     print("\nALL JEV CLOSED-LOOP & DEEP-FOCUS TESTS PASSED 100%!")
 
 

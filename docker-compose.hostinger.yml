@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: driveguard_vps_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: driveguard_pg_prod_password_2026
+      POSTGRES_DB: driver_safety_db
+    volumes:
+      - driveguard_pg_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d driver_safety_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rust-backend:
+    build:
+      context: ./backend
+    container_name: driveguard_vps_rust_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 8090
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://driveguard.194-164-148-104.sslip.io}
+      DATABASE_URL: postgres://postgres:driveguard_pg_prod_password_2026@postgres:5432/driver_safety_db
+      JWT_SECRET: ${JWT_SECRET:-driveguard_hostinger_prod_jwt_secret_2026}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      VOICE_CALL_WEBHOOK_URL: ${VOICE_CALL_WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:4095:8090"
+
+volumes:
+  driveguard_pg_prod_data:

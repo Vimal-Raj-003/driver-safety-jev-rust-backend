@@ -444,11 +444,29 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       50% { transform: scale(1.06); box-shadow: 0 0 0 18px rgba(52, 211, 153, 0); }
     }
 
-    @media (max-width: 450px) {
+    @media (max-width: 450px), (max-width: 940px) and (max-height: 520px) {
       body { padding: 0; }
-      .phone { width: 100%; height: 100vh; border-radius: 0; padding: 0; border: none; }
+      .phone { width: 100vw; height: 100vh; border-radius: 0; padding: 0; border: none; }
       .screen-wrap { border-radius: 0; }
     }
+    .awake-cut-toast {
+      position: absolute;
+      top: 86px;
+      left: 16px;
+      right: 16px;
+      z-index: 55;
+      background: rgba(5, 150, 105, 0.95);
+      color: #FFFFFF;
+      border: 1.5px solid #6EE7B7;
+      border-radius: 18px;
+      padding: 11px 14px;
+      font-size: 12.5px;
+      font-weight: 900;
+      text-align: center;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+      display: none;
+    }
+    .awake-cut-toast.show { display: block; }
   </style>
 </head>
 <body>
@@ -460,6 +478,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         <div class="notch-pill"><div class="cam-led" id="camLed"></div></div>
         <span id="networkBadge">📶 Online</span>
       </div>
+      <div class="awake-cut-toast" id="awakeCutToast">✓ Awake Recognized — Call Cut &amp; Monitoring Resumed</div>
 
       <!-- ==================== PAGE 1: HOME & PROFILE ==================== -->
       <div class="page active" id="pageHome" style="padding-top:34px;">
@@ -680,7 +699,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       <!-- ==================== OVERLAY 3: ZERO-TOUCH AUTOMATIC OUTGOING FAMILY CALL & LIVE LOCATION ==================== -->
       <div class="alert-overlay" id="sosOverlay" style="background:linear-gradient(180deg,#064E3B 0%,#0F172A 58%,#1E1B4B 100%);">
         <div style="font-size:11.5px;font-weight:900;background:rgba(16,185,129,0.22);border:1px solid #34D399;color:#A7F3D0;padding:6px 13px;border-radius:20px;align-self:center;">
-          🟢 ZERO-TOUCH AUTO CALL &amp; LIVE LOCATION SENT
+          🟢 AUTO CALLING — OPEN EYES TO AUTO-CUT CALL
         </div>
         <div>
           <div class="call-pulse-ring">📞</div>
@@ -742,6 +761,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let authToken = localStorage.getItem("dg_token") || null;
     let currentTripId = null;
     let activeAlertId = null;
+    let activeSosIncidentId = null;
+    let sosAutoEscalatedFromSleep = false;
+    let sosAwakeRecoveryStartMs = null;
+    let toastHideTimer = null;
     let faceLandmarker = null;
     let cameraStream = null;
     let gpsWatchId = null;
@@ -782,7 +805,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let ptzCx = 0.5;
     let ptzCy = 0.48;
     let ptzSweepIdx = 0;
-    const PTZ_ROLL_SWEEP_ANGLES = [-34, 34, -52, 52, 0];
+    const PTZ_ROLL_SWEEP_PAIRS = [[-36, 36], [-68, 68], [-90, 90]];
     let lastHealthyBlinkMs = 0;
     let activeBlinkDownMs = null;
     let openMouthUnblinkingStartMs = null;
@@ -1219,9 +1242,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         triggerImmediateSos("voice_sos");
       } else if (
         intent === "DISMISS_ALARM_AWAKE" ||
-        /\b(awake|alert|okay|ok|stop|fine)\b/.test(lower)
+        /\b(awake|alert|okay|ok|stop|fine|cancel)\b/.test(lower)
       ) {
         if (wakeModalOpen) userConfirmedAwake(0.35);
+        if (sosModalOpen) autoCutOutgoingCallOnAwake(0.35);
         if (turnForwardModalOpen) clearTurnForwardOverlay();
       } else if (intent === "STOP_TRIP" || /\b(stop trip|end trip|stop driving)\b/.test(lower)) {
         stopAutomatedDriving();
@@ -1762,21 +1786,18 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       } catch (_) {}
     }
 
-    // ==================== 360-PTZ VIRTUAL PAN-TILT-ZOOM + ROLL-DESKEW CANVAS BUILDER ====================
-    // Just like a 360-degree AI CCTV PTZ tracker: crops & zooms onto the driver's region (ptzCx, ptzCy)
-    // and counter-rotates tilted/slumped heads (-55..+55 deg) so angled/leaning sleeping is NEVER missed!
-    function buildVirtualPtzDeskewedCanvas(sourceElem, centerX, centerY, deskewDeg, zoomFactor = 1.42) {
+    // ==================== HEAD-FOLLOWING FULL-FOV ROTATION CANVAS (ZERO EDGE CROP!) ====================
+    // Continuously rotates the full camera frame to match driver's head tilt or phone rotation (-90..+90 deg)
+    // WITHOUT cropping edges, so leaning sideways or rotating the phone NEVER loses eye-closure precision!
+    function buildHeadAlignedFullFrameCanvas(sourceElem, deskewDeg) {
       const w = ptzCanvas.width;
       const h = ptzCanvas.height;
-      const cx = Math.max(0.22, Math.min(0.78, centerX)) * w;
-      const cy = Math.max(0.22, Math.min(0.78, centerY)) * h;
       ptzCtx.save();
-      ptzCtx.fillStyle = "#10141E";
+      ptzCtx.fillStyle = "#0F172A";
       ptzCtx.fillRect(0, 0, w, h);
       ptzCtx.translate(w * 0.5, h * 0.5);
       ptzCtx.rotate((-deskewDeg * Math.PI) / 180);
-      ptzCtx.scale(zoomFactor, zoomFactor);
-      ptzCtx.drawImage(sourceElem, -cx, -cy, w, h);
+      ptzCtx.drawImage(sourceElem, -w * 0.5, -h * 0.5, w, h);
       ptzCtx.restore();
       return ptzCanvas;
     }
@@ -1784,7 +1805,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     // ==================== STEALTH 360-PTZ + CLINICAL PHYSIOLOGY BACKGROUND LOOP ====================
     function scheduleAdaptiveBatteryLoop() {
       if (!isMonitoring) return;
-      const intervalMs = (isEyeDroopingBurst || wakeModalOpen) ? 45 : 90;
+      // Keep 22 FPS (45ms) active during BOTH wake alarm AND ongoing SOS call so eye-open auto-cuts call instantly!
+      const intervalMs = (isEyeDroopingBurst || wakeModalOpen || sosModalOpen) ? 45 : 90;
       visionTimerId = setTimeout(runStealthBackgroundStep, intervalMs);
     }
 
@@ -1804,24 +1826,37 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           detectSource = buildGlareClampedAndShadowBoostedFrame(video);
         }
 
+        // 1) REAL-TIME HEAD-FOLLOWING ROTATION:
+        // If driver's head is currently tilted (>= 13 deg), pre-rotate the full frame to follow their head angle!
         let appliedDeskewDeg = 0;
-        let result = faceLandmarker.detectForVideo(detectSource, nextMpTimestamp());
+        let primaryInput = detectSource;
+        if (Math.abs(lastKnownRollDeg) >= 13) {
+          appliedDeskewDeg = Math.max(-95, Math.min(95, lastKnownRollDeg));
+          primaryInput = buildHeadAlignedFullFrameCanvas(detectSource, appliedDeskewDeg);
+        }
+
+        let result = faceLandmarker.detectForVideo(primaryInput, nextMpTimestamp());
         let faces = result.faceLandmarks || [];
 
-        // CCTV Virtual-PTZ Multi-Angle Recovery Pass:
-        // If upright pass missed the face (driver leaned sideways, slumped on door/shoulder, or sat off-center),
-        // sweep tilted & zoomed PTZ crops automatically!
+        // 2) INSTANT MULTI-ANGLE RECOVERY SWEEP:
+        // If primary pass missed the face (sudden head tilt or phone rotated), check upright + dual tilt angles immediately!
         if (faces.length === 0) {
-          const candidateAngle = Math.abs(lastKnownRollDeg) >= 20
-            ? lastKnownRollDeg
-            : PTZ_ROLL_SWEEP_ANGLES[ptzSweepIdx % PTZ_ROLL_SWEEP_ANGLES.length];
+          const candidates = appliedDeskewDeg !== 0
+            ? [0, ...PTZ_ROLL_SWEEP_PAIRS[ptzSweepIdx % PTZ_ROLL_SWEEP_PAIRS.length]]
+            : PTZ_ROLL_SWEEP_PAIRS[ptzSweepIdx % PTZ_ROLL_SWEEP_PAIRS.length];
           ptzSweepIdx += 1;
-          const ptzFrame = buildVirtualPtzDeskewedCanvas(detectSource, ptzCx, ptzCy, candidateAngle, 1.45);
-          const ptzRes = faceLandmarker.detectForVideo(ptzFrame, nextMpTimestamp());
-          if (ptzRes.faceLandmarks && ptzRes.faceLandmarks.length > 0) {
-            result = ptzRes;
-            faces = ptzRes.faceLandmarks;
-            appliedDeskewDeg = candidateAngle;
+
+          for (const angle of candidates) {
+            const testFrame = angle === 0
+              ? detectSource
+              : buildHeadAlignedFullFrameCanvas(detectSource, angle);
+            const ptzRes = faceLandmarker.detectForVideo(testFrame, nextMpTimestamp());
+            if (ptzRes.faceLandmarks && ptzRes.faceLandmarks.length > 0) {
+              result = ptzRes;
+              faces = ptzRes.faceLandmarks;
+              appliedDeskewDeg = angle;
+              break;
+            }
           }
         }
 
@@ -1875,10 +1910,15 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             }
           }
 
-          // Sample per-lens headlight reflection & dark sunglasses occlusion directly from raw frame!
-          procCtx.filter = "none";
-          procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
-          const rawPixels = procCtx.getImageData(0, 0, procCanvas.width, procCanvas.height).data;
+          // Sample per-lens headlight reflection & dark sunglasses occlusion in the SAME aligned frame as landmarks!
+          let rawPixels;
+          if (appliedDeskewDeg !== 0) {
+            rawPixels = ptzCtx.getImageData(0, 0, ptzCanvas.width, ptzCanvas.height).data;
+          } else {
+            procCtx.filter = "none";
+            procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
+            rawPixels = procCtx.getImageData(0, 0, procCanvas.width, procCanvas.height).data;
+          }
           const leftCenter = { x: (lm[33].x + lm[133].x) * 0.5, y: (lm[159].y + lm[145].y) * 0.5 };
           const rightCenter = { x: (lm[362].x + lm[263].x) * 0.5, y: (lm[386].y + lm[374].y) * 0.5 };
           const leftOptics = sampleEyeLensOptics(rawPixels, procCanvas.width, procCanvas.height, leftCenter);
@@ -2066,6 +2106,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             // PRIORITY 2: 1.0-SECOND CLOSED-EYE MICROSLEEP (0.85s Night; 100-350ms normal blinks ignored!)
             else if (eyesCurrentlyClosed || headNodSleepTriggered) {
               eyesOpenRecoveryStartMs = null;
+              sosAwakeRecoveryStartMs = null;
               if (!eyesClosedStartMs) eyesClosedStartMs = nowMs;
               const closedSec = headNodSleepTriggered
                 ? Math.max(requiredCloseSec, (nowMs - (headNodStartMs || nowMs)) / 1000)
@@ -2095,20 +2136,43 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               }
 
               // ACTIVE-LIFE CONSCIOUS RECOVERY CHECK:
-              // - If alarm was for CLOSED EYES: opening eyes wide >= 320ms dismisses hands-free.
-              // - If alarm was for OPEN-EYE TRANCE / CARDIAC OPEN-MOUTH / HEAD SLUMP:
-              //   frozen open eyes NEVER auto-cancel! Driver MUST prove active life (upright head + closed slack jaw + intentional blink) or speak/tap!
+              // 1) While "Be Alert!" alarm is ringing (0..10s): opening eyes immediately cancels alert!
               if (wakeModalOpen && !bothEyesBlockedByGlareOrShades) {
                 if (activeAlarmReason === "closed_eyes") {
                   if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
-                  if ((nowMs - eyesOpenRecoveryStartMs) >= 320) {
+                  if ((nowMs - eyesOpenRecoveryStartMs) >= 260) {
                     userConfirmedAwake(rawEar);
                   }
                 } else {
-                  const postureRecovered = Math.abs(rollDeg) < 17 && pitchDeg > -11 && !mouthSlackOpen;
-                  if (postureRecovered && recoveryBlinkCount >= 1 && !isGazeFrozen) {
-                    userConfirmedAwake(rawEar);
+                  const postureRecovered = Math.abs(rollDeg) < 22 && pitchDeg > -14 && !mouthSlackOpen;
+                  if (postureRecovered && (recoveryBlinkCount >= 1 || !isGazeFrozen)) {
+                    if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
+                    if ((nowMs - eyesOpenRecoveryStartMs) >= 300) {
+                      userConfirmedAwake(rawEar);
+                    }
+                  } else {
+                    eyesOpenRecoveryStartMs = null;
                   }
+                }
+              }
+
+              // 2) EVEN WHILE EMERGENCY CALL IS RINGING / IN PROGRESS (after 10s!):
+              // If the driver wakes up from the alarm/ringing and opens their eyes clearly,
+              // IMMEDIATELY CUT THE OUTGOING CALL & RESUME NORMAL MONITORING!
+              if (sosModalOpen && sosAutoEscalatedFromSleep && !bothEyesBlockedByGlareOrShades) {
+                const awakeAndUpright =
+                  !eyesCurrentlyClosed &&
+                  effectiveBlink < 0.30 &&
+                  Math.abs(rollDeg) < 25 &&
+                  pitchDeg > -15 &&
+                  !mouthSlackOpen;
+                if (awakeAndUpright) {
+                  if (!sosAwakeRecoveryStartMs) sosAwakeRecoveryStartMs = nowMs;
+                  if ((nowMs - sosAwakeRecoveryStartMs) >= 360) {
+                    autoCutOutgoingCallOnAwake(rawEar);
+                  }
+                } else {
+                  sosAwakeRecoveryStartMs = null;
                 }
               }
 
@@ -2325,6 +2389,9 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     async function escalateToEmergencyFamilySos() {
       wakeModalOpen = false;
       sosModalOpen = true;
+      sosAutoEscalatedFromSleep = true;
+      sosAwakeRecoveryStartMs = null;
+      activeSosIncidentId = null;
       stopAlarmAndVoice();
 
       const myPhone = document.getElementById("inpDriverPhone").value.trim() || "9876543210";
@@ -2341,22 +2408,25 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
       // 1) Immediately show & announce Zero-Touch Automatic Outgoing Call + Location Transfer
       populateSosScreen(myPhone, famName, cleanFamPhone, vehicle, mapUrl, true);
-      speakVoiceAlert(`No response for ten seconds. Automatically calling ${famName} and sending your live location.`);
+      speakVoiceAlert(`No response for ten seconds. Calling ${famName} and sending live location. Open your eyes to cancel the call.`);
       startOutgoingCallRingbackAndTimer(famName);
 
-      // 2) Zero-Touch Direct Dial Trigger (opens phone dialer / Windows Phone Link automatically without touching!)
+      // 2) Zero-Touch Direct Dial Trigger (opens mobile/OS dialer when outside active awake monitoring)
       fireZeroTouchOutgoingCall(cleanFamPhone);
 
-      // 3) Sync SOS & Live Location Transfer to backend in parallel
+      // 3) Sync SOS, Server Cloud Voice Call & Live Location Transfer to backend in parallel
       if (activeAlertId) {
         const res = await apiCall("POST", `/api/jev/${activeAlertId}/escalate-sos`, {
           latitude: currentLat,
           longitude: currentLng,
           speed_kmh: currentSpeedKmh
         });
-        if (res && res.live_tracking_url) {
-          mapUrl = res.live_tracking_url;
-          document.getElementById("sosLiveMapAnchor").href = mapUrl;
+        if (res) {
+          if (res.incident && res.incident.id) activeSosIncidentId = res.incident.id;
+          if (res.live_tracking_url) {
+            mapUrl = res.live_tracking_url;
+            document.getElementById("sosLiveMapAnchor").href = mapUrl;
+          }
         }
       } else {
         const res = await apiCall("POST", "/api/sos/trigger", {
@@ -2366,15 +2436,21 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           longitude: currentLng,
           speed_kmh: currentSpeedKmh
         });
-        if (res && res.live_tracking_url) {
-          mapUrl = res.live_tracking_url;
-          document.getElementById("sosLiveMapAnchor").href = mapUrl;
+        if (res) {
+          if (res.incident && res.incident.id) activeSosIncidentId = res.incident.id;
+          if (res.live_tracking_url) {
+            mapUrl = res.live_tracking_url;
+            document.getElementById("sosLiveMapAnchor").href = mapUrl;
+          }
         }
       }
     }
 
     async function triggerImmediateSos(kind) {
       sosModalOpen = true;
+      sosAutoEscalatedFromSleep = (kind !== "manual_sos");
+      sosAwakeRecoveryStartMs = null;
+      activeSosIncidentId = null;
       stopAlarmAndVoice();
       document.getElementById("topBar").classList.add("light-fg");
       document.getElementById("phoneFrame").classList.add("sos-flash");
@@ -2400,9 +2476,57 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
         longitude: currentLng,
         speed_kmh: currentSpeedKmh
       });
-      if (res && res.live_tracking_url) {
-        mapUrl = res.live_tracking_url;
-        document.getElementById("sosLiveMapAnchor").href = mapUrl;
+      if (res) {
+        if (res.incident && res.incident.id) activeSosIncidentId = res.incident.id;
+        if (res.live_tracking_url) {
+          mapUrl = res.live_tracking_url;
+          document.getElementById("sosLiveMapAnchor").href = mapUrl;
+        }
+      }
+    }
+
+    function showAwakeCallCutToast(text) {
+      const toast = document.getElementById("awakeCutToast");
+      if (!toast) return;
+      toast.textContent = text;
+      toast.classList.add("show");
+      if (toastHideTimer) clearTimeout(toastHideTimer);
+      toastHideTimer = setTimeout(() => toast.classList.remove("show"), 3200);
+    }
+
+    // Automatically cuts ongoing outgoing emergency call & resumes normal recognition the instant driver opens eyes!
+    async function autoCutOutgoingCallOnAwake(openEar = 0.34) {
+      if (!sosModalOpen) return;
+      const incId = activeSosIncidentId;
+      const alId = activeAlertId;
+      const nowReset = performance.now();
+
+      sosModalOpen = false;
+      sosAutoEscalatedFromSleep = false;
+      sosAwakeRecoveryStartMs = null;
+      eyesClosedStartMs = null;
+      eyesOpenRecoveryStartMs = null;
+      openMouthUnblinkingStartMs = null;
+      lateralSlumpStartMs = null;
+      lastHealthyBlinkMs = nowReset;
+      lastFaceSeenMs = nowReset;
+
+      stopAlarmAndVoice();
+      document.getElementById("phoneFrame").classList.remove("sos-flash");
+      document.getElementById("sosOverlay").classList.remove("show");
+      updateBottomPill("#10B981", "Awake • Call Cut");
+      showAwakeCallCutToast("✓ Eyes Open Recognized — Outgoing Call Cut & Monitoring Resumed");
+      speakVoiceAlert("Driver awake recognized. Call cut. Resuming monitoring.");
+
+      if (alId) {
+        apiCall("POST", `/api/jev/${alId}/ack-awake`, {
+          alarm_turned_off_by_driver: true,
+          current_ear_value: Math.max(0.30, openEar)
+        });
+      }
+      if (incId) {
+        apiCall("POST", `/api/sos/${incId}/resolve`, {});
+        activeSosIncidentId = null;
       }
     }
 
@@ -2429,12 +2553,20 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     }
 
     function dismissSosAndResume() {
+      const incId = activeSosIncidentId;
       sosModalOpen = false;
+      sosAutoEscalatedFromSleep = false;
+      sosAwakeRecoveryStartMs = null;
       eyesClosedStartMs = null;
       headTurnStartMs = null;
+      lastHealthyBlinkMs = performance.now();
       stopAlarmAndVoice();
       document.getElementById("phoneFrame").classList.remove("sos-flash");
       document.getElementById("sosOverlay").classList.remove("show");
+      if (incId) {
+        apiCall("POST", `/api/sos/${incId}/resolve`, {});
+        activeSosIncidentId = null;
+      }
       if (!isMonitoring) document.getElementById("topBar").classList.remove("light-fg");
     }
   </script>

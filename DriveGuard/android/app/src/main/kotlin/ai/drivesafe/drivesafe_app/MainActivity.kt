@@ -8,6 +8,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -87,6 +88,21 @@ class MainActivity : FlutterActivity() {
                         )
                     }
 
+                    "cutOngoingCall" -> {
+                        var ended = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                            hasPerm(Manifest.permission.ANSWER_PHONE_CALLS)
+                        ) {
+                            try {
+                                val tm = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                                @Suppress("DEPRECATION")
+                                ended = tm.endCall()
+                            } catch (_: Exception) {
+                            }
+                        }
+                        result.success(ended)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -117,6 +133,8 @@ class MainActivity : FlutterActivity() {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.CALL_PHONE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.SEND_SMS,
             Manifest.permission.CAMERA
         ).forEach { perm ->

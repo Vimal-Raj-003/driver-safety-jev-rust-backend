@@ -8,6 +8,10 @@ pub struct AppConfig {
     pub port: u16,
     pub public_base_url: String,
     pub telegram_bot_token: Option<String>,
+    pub twilio_account_sid: Option<String>,
+    pub twilio_auth_token: Option<String>,
+    pub twilio_from_number: Option<String>,
+    pub voice_call_webhook_url: Option<String>,
 }
 
 impl AppConfig {
@@ -28,9 +32,7 @@ impl AppConfig {
         let jwt_secret = env::var("JWT_SECRET")
             .unwrap_or_else(|_| "driver_safety_super_secret_jwt_key_change_in_prod".to_string());
 
-        let telegram_bot_token = env::var("TELEGRAM_BOT_TOKEN")
-            .ok()
-            .filter(|t| !t.trim().is_empty());
+        let non_empty = |key: &str| env::var(key).ok().filter(|v| !v.trim().is_empty());
 
         Self {
             database_url,
@@ -38,7 +40,11 @@ impl AppConfig {
             host,
             port,
             public_base_url,
-            telegram_bot_token,
+            telegram_bot_token: non_empty("TELEGRAM_BOT_TOKEN"),
+            twilio_account_sid: non_empty("TWILIO_ACCOUNT_SID"),
+            twilio_auth_token: non_empty("TWILIO_AUTH_TOKEN"),
+            twilio_from_number: non_empty("TWILIO_FROM_NUMBER"),
+            voice_call_webhook_url: non_empty("VOICE_CALL_WEBHOOK_URL"),
         }
     }
 }

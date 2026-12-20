@@ -340,4 +340,14 @@ class RustJevApiService {
       return false;
     }
   }
+
+  /// Automatically cuts / terminates any ongoing SIM emergency call when driver wakes up & opens eyes!
+  Future<bool> cutOngoingEmergencyCallOnAwake() async {
+    try {
+      final cut = await _emergencyChannel.invokeMethod<bool>('cutOngoingCall');
+      return cut ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

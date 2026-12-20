@@ -4,7 +4,8 @@ use crate::models::{
     SosTriggerResponse, User,
 };
 use crate::notifier::{
-    build_google_maps_url, build_sms_alert_message, dispatch_emergency_alerts,
+    build_google_maps_url, build_sms_alert_message, cancel_active_emergency_calls,
+    dispatch_emergency_alerts,
 };
 use crate::safety::evaluate_safety;
 use crate::AppState;
@@ -259,6 +260,18 @@ pub async fn resolve_sos(
             Json(json!({ "error": "SOS incident not found" })),
         )
     })?;
+
+    // Immediately cut / hang up any ongoing emergency call & restore active driving monitoring!
+    cancel_active_emergency_calls(&state.pool, &state.config, incident.id).await;
+    if let Some(tid) = incident.trip_id {
+        let _ = sqlx::query(
+            "UPDATE trips SET status = 'driving', last_heartbeat_at = NOW() WHERE id = $1 AND user_id = $2",
+        )
+        .bind(tid)
+        .bind(user_id)
+        .execute(&state.pool)
+        .await;
+    }
 
     Ok(Json(incident))
 }

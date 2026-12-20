@@ -1,5 +1,6 @@
 FROM rust:1-bookworm AS builder
 WORKDIR /app
+ENV CARGO_PROFILE_RELEASE_STRIP=symbols
 
 # Cache dependencies layer first
 COPY Cargo.toml Cargo.lock ./
@@ -9,7 +10,6 @@ RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && r
 COPY assets ./assets
 COPY migrations ./migrations
 COPY src ./src
-ENV CARGO_PROFILE_RELEASE_STRIP=symbols
 RUN touch src/main.rs && cargo build --release
 
 FROM debian:bookworm-slim

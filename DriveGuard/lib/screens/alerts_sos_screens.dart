@@ -448,8 +448,6 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           children: [
             IconButton(
               onPressed: () {
-                widget.appState.rustBackend.cutOngoingEmergencyCallOnAwake();
-                widget.appState.rustBackend.acknowledgeAwake(verifiedOpenEar: 0.36);
                 widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
                 widget.onCancelSafe();
               },
@@ -623,8 +621,6 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
           children: [
             IconButton(
               onPressed: () {
-                widget.appState.rustBackend.cutOngoingEmergencyCallOnAwake();
-                widget.appState.rustBackend.acknowledgeAwake(verifiedOpenEar: 0.36);
                 widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
                 widget.onCancelSafe();
               },
@@ -789,8 +785,6 @@ class _AccidentSosScreenState extends State<AccidentSosScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
             ),
             onPressed: () {
-              widget.appState.rustBackend.cutOngoingEmergencyCallOnAwake();
-              widget.appState.rustBackend.acknowledgeAwake(verifiedOpenEar: 0.36);
               widget.appState.setSimulatedMonitoringStatus(MonitoringStatus.normal);
               widget.onCancelSafe();
             },

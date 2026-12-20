@@ -8,9 +8,8 @@ import '../widgets/common_widgets.dart';
 class HomeTabScreen extends StatelessWidget {
   final DriveSafeState appState;
   final VoidCallback onOpenDrivingDashboard;
-  final VoidCallback onOpenDriverMonitoring;
   final VoidCallback onOpenNavigation;
-  final VoidCallback onOpenSafetyCenter;
+  final VoidCallback onOpenEmergencyContacts;
   final VoidCallback onTriggerEmergencySos;
   final VoidCallback onOpenTrips;
   final VoidCallback onOpenSettings;
@@ -20,9 +19,8 @@ class HomeTabScreen extends StatelessWidget {
     super.key,
     required this.appState,
     required this.onOpenDrivingDashboard,
-    required this.onOpenDriverMonitoring,
     required this.onOpenNavigation,
-    required this.onOpenSafetyCenter,
+    required this.onOpenEmergencyContacts,
     required this.onTriggerEmergencySos,
     required this.onOpenTrips,
     required this.onOpenSettings,
@@ -228,8 +226,8 @@ class HomeTabScreen extends StatelessWidget {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.sos_rounded, color: AppColors.dangerRed, size: 17),
-                      SizedBox(width: 4),
+                      Icon(Icons.warning_rounded, color: AppColors.dangerRed, size: 16),
+                      SizedBox(width: 5),
                       Text(
                         'SOS',
                         style: TextStyle(
@@ -331,13 +329,13 @@ class HomeTabScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // "All Good! You're driving safely" Green Shield Status Card (Image 1 Screen #4)
+          // "All Good!" Pure Status Banner (tappable only when camera setup is needed)
           GlassCard(
             gradient: camReady
                 ? AppColors.safeBannerGradient
                 : const LinearGradient(colors: [Color(0xFFFEF3C7), Color(0xFFFFFBEB)]),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            onTap: onOpenDriverMonitoring,
+            onTap: camReady ? null : onOpenSettings,
             child: Row(
               children: [
                 Container(
@@ -388,69 +386,28 @@ class HomeTabScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.navyMuted,
-                ),
+                if (!camReady)
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.navyMuted,
+                  ),
               ],
             ),
           ),
           const SizedBox(height: 14),
 
-          // Primary Start Driving CTA Button + AI Eye Monitor Button
-          Row(
-            children: [
-              Expanded(
-                flex: 6,
-                child: PrimaryGradientButton(
-                  label: 'Start Driving',
-                  icon: Icons.play_circle_fill_rounded,
-                  height: 50,
-                  onPressed: onOpenDrivingDashboard,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 4,
-                child: SizedBox(
-                  height: 50,
-                  child: OutlinedButton.icon(
-                    onPressed: onOpenDriverMonitoring,
-                    icon: const Icon(Icons.remove_red_eye_rounded, size: 18),
-                    label: const Text('AI Cam'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.primaryBlue,
-                      side: const BorderSide(color: AppColors.borderBlueGrey, width: 1.4),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(25),
-                      ),
-                      textStyle: const TextStyle(
-                        fontFamily: 'Roboto',
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          // Single Primary Start Driving CTA Button
+          PrimaryGradientButton(
+            label: 'Start Driving',
+            icon: Icons.play_circle_fill_rounded,
+            height: 52,
+            onPressed: onOpenDrivingDashboard,
           ),
           const SizedBox(height: 16),
 
-          // 3 Feature Tiles matching Image 1 Screen #4: Driving Dashboard | Navigation | Safety Center
+          // 3 Unique Feature Tiles: Navigation Route | Emergency Contacts | App Settings
           Row(
             children: [
-              Expanded(
-                child: _QuickFeatureTile(
-                  icon: Icons.directions_car_filled_rounded,
-                  iconColor: AppColors.primaryBlue,
-                  bgTint: const Color(0xFFE0F2FE),
-                  label: 'Driving\nDashboard',
-                  onTap: onOpenDrivingDashboard,
-                ),
-              ),
-              const SizedBox(width: 10),
               Expanded(
                 child: _QuickFeatureTile(
                   icon: Icons.location_on_rounded,
@@ -463,11 +420,21 @@ class HomeTabScreen extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: _QuickFeatureTile(
-                  icon: Icons.shield_rounded,
+                  icon: Icons.contact_phone_rounded,
+                  iconColor: AppColors.primaryBlue,
+                  bgTint: const Color(0xFFE0F2FE),
+                  label: 'Emergency\nContacts',
+                  onTap: onOpenEmergencyContacts,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _QuickFeatureTile(
+                  icon: Icons.settings_rounded,
                   iconColor: const Color(0xFF0D9488),
                   bgTint: const Color(0xFFCCFBF1),
-                  label: 'Safety\nCenter',
-                  onTap: onOpenSafetyCenter,
+                  label: 'App\nSettings',
+                  onTap: onOpenSettings,
                 ),
               ),
             ],
@@ -565,16 +532,10 @@ class HomeTabScreen extends StatelessWidget {
                           ),
                         ),
                       ),
-                      InkWell(
-                        onTap: onOpenSettings,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 4),
-                          child: Icon(
-                            Icons.settings_outlined,
-                            size: 18,
-                            color: AppColors.navyMuted,
-                          ),
-                        ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppColors.navyMuted,
                       ),
                     ],
                   ),

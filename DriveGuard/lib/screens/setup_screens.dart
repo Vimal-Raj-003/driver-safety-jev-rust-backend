@@ -89,6 +89,50 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
     widget.onNext();
   }
 
+  InputDecoration _fieldDecoration({
+    required String hint,
+    required IconData icon,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+      prefixIcon: Icon(icon, color: AppColors.navyMuted, size: 20),
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFFDCE5F2), width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.6),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.2),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.dangerRed, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _fieldLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 2, bottom: 6),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navyMuted,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -157,17 +201,33 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                             children: [
                               Stack(
                                 children: [
-                                  CircleAvatar(
-                                    radius: 40,
-                                    backgroundColor: _avatarColors[_avatarIndex % _avatarColors.length],
-                                    child: Text(
-                                      _nameCtrl.text.isNotEmpty
-                                          ? _nameCtrl.text.trim()[0].toUpperCase()
-                                          : 'R',
-                                      style: const TextStyle(
-                                        fontSize: 30,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
+                                  Container(
+                                    padding: const EdgeInsets.all(3),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.white,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: _avatarColors[_avatarIndex % _avatarColors.length]
+                                              .withValues(alpha: 0.28),
+                                          blurRadius: 16,
+                                          offset: const Offset(0, 6),
+                                        ),
+                                      ],
+                                    ),
+                                    child: CircleAvatar(
+                                      radius: 40,
+                                      backgroundColor:
+                                          _avatarColors[_avatarIndex % _avatarColors.length],
+                                      child: Text(
+                                        _nameCtrl.text.isNotEmpty
+                                            ? _nameCtrl.text.trim()[0].toUpperCase()
+                                            : 'R',
+                                        style: const TextStyle(
+                                          fontSize: 30,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -205,94 +265,117 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 20),
                         const Text(
                           'Personal Information',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.navyDark,
                           ),
                         ),
                         const SizedBox(height: 10),
-                        TextFormField(
-                          controller: _nameCtrl,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Full Name',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
+                        GlassCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _fieldLabel('Full Name'),
+                              TextFormField(
+                                controller: _nameCtrl,
+                                onChanged: (_) => setState(() {}),
+                                decoration: _fieldDecoration(
+                                  hint: 'Enter full name',
+                                  icon: Icons.person_outline_rounded,
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.trim().length < 2) ? 'Required' : null,
+                              ),
+                              const SizedBox(height: 14),
+                              _fieldLabel('Mobile Number'),
+                              TextFormField(
+                                controller: _mobileCtrl,
+                                keyboardType: TextInputType.phone,
+                                decoration: _fieldDecoration(
+                                  hint: '+91 98765 43210',
+                                  icon: Icons.phone_outlined,
+                                ),
+                                validator: (v) => (v == null || v.trim().length < 8)
+                                    ? 'Enter valid mobile'
+                                    : null,
+                              ),
+                              const SizedBox(height: 14),
+                              _fieldLabel('Email Address'),
+                              TextFormField(
+                                controller: _emailCtrl,
+                                keyboardType: TextInputType.emailAddress,
+                                decoration: _fieldDecoration(
+                                  hint: 'name@example.com',
+                                  icon: Icons.email_outlined,
+                                ),
+                                validator: (v) =>
+                                    (v == null || !v.contains('@')) ? 'Enter valid email' : null,
+                              ),
+                            ],
                           ),
-                          validator: (v) =>
-                              (v == null || v.trim().length < 2) ? 'Required' : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _mobileCtrl,
-                          keyboardType: TextInputType.phone,
-                          decoration: const InputDecoration(
-                            labelText: 'Mobile Number',
-                            prefixIcon: Icon(Icons.phone_outlined),
-                          ),
-                          validator: (v) =>
-                              (v == null || v.trim().length < 8) ? 'Enter valid mobile' : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _emailCtrl,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            labelText: 'Email Address',
-                            prefixIcon: Icon(Icons.email_outlined),
-                          ),
-                          validator: (v) =>
-                              (v == null || !v.contains('@')) ? 'Enter valid email' : null,
                         ),
                         const SizedBox(height: 20),
                         const Text(
                           'Vehicle Information',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.navyDark,
                           ),
                         ),
                         const SizedBox(height: 10),
-                        DropdownButtonFormField<String>(
-                          initialValue: _vehicleType,
-                          decoration: const InputDecoration(
-                            labelText: 'Vehicle Type',
-                            prefixIcon: Icon(Icons.directions_car_outlined),
+                        GlassCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _fieldLabel('Vehicle Type'),
+                              DropdownButtonFormField<String>(
+                                initialValue: _vehicleType,
+                                decoration: _fieldDecoration(
+                                  hint: 'Select vehicle type',
+                                  icon: Icons.directions_car_outlined,
+                                ),
+                                items: _vehicleTypes
+                                    .map((vt) => DropdownMenuItem(value: vt, child: Text(vt)))
+                                    .toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _vehicleType = val);
+                                },
+                              ),
+                              const SizedBox(height: 14),
+                              _fieldLabel('Vehicle Make & Model'),
+                              TextFormField(
+                                controller: _modelCtrl,
+                                decoration: _fieldDecoration(
+                                  hint: 'e.g. Hyundai Ioniq 5',
+                                  icon: Icons.electric_car_outlined,
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty) ? 'Enter vehicle model' : null,
+                              ),
+                              const SizedBox(height: 14),
+                              _fieldLabel('Vehicle Registration Number'),
+                              TextFormField(
+                                controller: _regCtrl,
+                                textCapitalization: TextCapitalization.characters,
+                                decoration: _fieldDecoration(
+                                  hint: 'e.g. TN 09 DK 4582',
+                                  icon: Icons.pin_outlined,
+                                ),
+                                validator: (v) => (v == null || v.trim().length < 5)
+                                    ? 'Enter valid registration number'
+                                    : null,
+                              ),
+                            ],
                           ),
-                          items: _vehicleTypes
-                              .map((vt) => DropdownMenuItem(value: vt, child: Text(vt)))
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) setState(() => _vehicleType = val);
-                          },
                         ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _modelCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Vehicle Make & Model',
-                            prefixIcon: Icon(Icons.electric_car_outlined),
-                          ),
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? 'Enter vehicle model' : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _regCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Vehicle Registration Number',
-                            prefixIcon: Icon(Icons.pin_outlined),
-                          ),
-                          validator: (v) => (v == null || v.trim().length < 5)
-                              ? 'Enter valid registration number'
-                              : null,
-                        ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 26),
                         PrimaryGradientButton(
                           label: widget.isEditMode ? 'Save Changes' : 'Next: Face Registration',
                           trailingArrow: !widget.isEditMode,

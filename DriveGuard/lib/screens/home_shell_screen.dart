@@ -189,9 +189,8 @@ class HomeShellScreenState extends State<HomeShellScreen> {
           HomeTabScreen(
             appState: widget.appState,
             onOpenDrivingDashboard: () => openDrivingMode(initialTabIndex: 0),
-            onOpenDriverMonitoring: () => openDrivingMode(initialTabIndex: 1),
             onOpenNavigation: openNavigationRoute,
-            onOpenSafetyCenter: () => setState(() => _currentTab = 2),
+            onOpenEmergencyContacts: openEmergencyContacts,
             onTriggerEmergencySos: openAccidentSos,
             onOpenTrips: () => setState(() => _currentTab = 1),
             onOpenSettings: openSettings,

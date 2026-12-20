@@ -162,7 +162,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
         ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
             child: Column(
               children: [
                 // Top Bar + Mode Switcher
@@ -345,7 +345,7 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
       decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
           child: Column(
             children: [
               // Header matching Image 1 Screen #6: <- Driver Monitoring [Gear]
@@ -372,9 +372,9 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              _buildModeSegmentedToggle(),
               const SizedBox(height: 14),
+              _buildModeSegmentedToggle(),
+              const SizedBox(height: 18),
 
               if (!s.cameraPermissionGranted)
                 Expanded(
@@ -419,14 +419,14 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                         // Main Animated Driver Camera Card + "Eyes Open" Badge
                         DriverFaceMonitorCard(
                           status: s.monitoringStatus,
-                          height: 242,
+                          height: 262,
                           showStatusPill: true,
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 20),
 
                         // 3 Status Cards matching Image 1 Screen #6: Eye Status | Drowsiness | Head Pose
                         GlassCard(
-                          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
+                          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 10),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [

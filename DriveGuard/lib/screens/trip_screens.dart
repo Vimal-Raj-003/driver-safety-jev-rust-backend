@@ -23,7 +23,7 @@ class TripHistoryTabScreen extends StatelessWidget {
     final viewState = appState.historyViewState;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -391,7 +391,7 @@ class TripDetailsScreen extends StatelessWidget {
               ),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

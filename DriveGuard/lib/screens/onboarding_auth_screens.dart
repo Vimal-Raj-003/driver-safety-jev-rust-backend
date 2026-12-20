@@ -142,27 +142,14 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                 opacity: _logoFade,
                 child: SlideTransition(
                   position: _taglineSlide,
-                  child: Column(
-                    children: [
-                      const Text(
-                        'Drive Smart. Stay Safe.',
-                        style: TextStyle(
-                          color: AppColors.navyDark,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        width: 44,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          gradient: AppColors.primaryButtonGradient,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ],
+                  child: const Text(
+                    'Drive Smart. Stay Safe.',
+                    style: TextStyle(
+                      color: AppColors.navyDark,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                    ),
                   ),
                 ),
               ),
@@ -227,16 +214,31 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
       title: 'AI Eye Monitoring',
       subtitle: 'Detect drowsiness and\nkeep you alert on the road.',
       status: MonitoringStatus.drowsy,
+      features: [
+        (icon: Icons.visibility_rounded, color: AppColors.primaryBlue, label: 'Drowsiness\nDetection'),
+        (icon: Icons.notifications_active_rounded, color: AppColors.primaryBlueDark, label: 'Alert\nInstantly'),
+        (icon: Icons.verified_user_rounded, color: AppColors.safeGreen, label: 'Stay\nSafe'),
+      ],
     ),
     (
       title: 'Distraction Shield',
       subtitle: 'Real-time head pose alerts when\nyour attention leaves the lane.',
       status: MonitoringStatus.distracted,
+      features: [
+        (icon: Icons.face_retouching_natural_rounded, color: AppColors.warningAmber, label: 'Head Pose\nTracking'),
+        (icon: Icons.center_focus_strong_rounded, color: AppColors.primaryBlue, label: 'Lane\nFocus'),
+        (icon: Icons.volume_up_rounded, color: AppColors.primaryBlueDark, label: 'Voice\nWarning'),
+      ],
     ),
     (
       title: 'Instant Accident SOS',
       subtitle: '10-second smart countdown shares\nyour location with loved ones.',
       status: MonitoringStatus.normal,
+      features: [
+        (icon: Icons.sensors_rounded, color: AppColors.dangerRed, label: 'Impact\nSensor'),
+        (icon: Icons.timer_outlined, color: AppColors.primaryBlue, label: '10s Smart\nCountdown'),
+        (icon: Icons.share_location_rounded, color: AppColors.safeGreen, label: 'Live GPS\nAlert'),
+      ],
     ),
   ];
 
@@ -250,7 +252,7 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
         decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+            padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
             child: Column(
               children: [
                 // Top Page Indicators (centered)
@@ -274,12 +276,12 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
                 Text(
                   slide.title,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 25,
+                    fontSize: 26,
                     fontWeight: FontWeight.w800,
                     color: AppColors.navyDark,
                     letterSpacing: -0.5,
@@ -295,42 +297,59 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
                     color: AppColors.navyMuted,
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 20),
                 Expanded(
-                  child: Center(
-                    child: DriverFaceMonitorCard(
-                      status: slide.status,
-                      height: 250,
-                      showStatusPill: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                // 3 Feature highlights card matching Image 1 Screen #2
-                GlassCard(
-                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: const [
-                      _OnboardingFeatureItem(
-                        icon: Icons.visibility_rounded,
-                        color: AppColors.primaryBlue,
-                        label: 'Drowsiness\nDetection',
-                      ),
-                      _OnboardingFeatureItem(
-                        icon: Icons.notifications_active_rounded,
-                        color: AppColors.primaryBlueDark,
-                        label: 'Alert\nInstantly',
-                      ),
-                      _OnboardingFeatureItem(
-                        icon: Icons.verified_user_rounded,
-                        color: AppColors.safeGreen,
-                        label: 'Stay\nSafe',
-                      ),
-                    ],
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final cardHeight = (constraints.maxHeight - 36).clamp(240.0, 295.0);
+                      return Center(
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            // Subtle Soft Blue ambient glow anchoring the hero frame
+                            Container(
+                              width: 280,
+                              height: cardHeight * 0.86,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(40),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.primaryBlue.withValues(alpha: 0.14),
+                                    blurRadius: 48,
+                                    spreadRadius: 8,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            DriverFaceMonitorCard(
+                              status: slide.status,
+                              height: cardHeight,
+                              showStatusPill: true,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(height: 18),
+                // 3 Slide-specific feature highlights card
+                GlassCard(
+                  padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: slide.features
+                        .map(
+                          (f) => _OnboardingFeatureItem(
+                            icon: f.icon,
+                            color: f.color,
+                            label: f.label,
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+                const SizedBox(height: 20),
                 Row(
                   children: [
                     Expanded(

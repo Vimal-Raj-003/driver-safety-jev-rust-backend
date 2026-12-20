@@ -145,7 +145,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
               ),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
                   child: Form(
                     key: _formKey,
                     child: Column(
@@ -383,7 +383,7 @@ class _FaceRegistrationScreenState extends State<FaceRegistrationScreen> {
             decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
             child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
                 child: Column(
                   children: [
                     Row(
@@ -737,7 +737,7 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
             decoration: const BoxDecoration(gradient: AppColors.pageBackgroundGradient),
             child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

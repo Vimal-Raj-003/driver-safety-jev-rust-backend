@@ -105,7 +105,7 @@ class HomeTabScreen extends StatelessWidget {
     final camReady = appState.cameraPermissionGranted && profile.faceRegistered;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

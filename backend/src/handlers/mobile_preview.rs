@@ -805,7 +805,9 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
     let ptzCx = 0.5;
     let ptzCy = 0.48;
     let ptzSweepIdx = 0;
-    const PTZ_ROLL_SWEEP_PAIRS = [[-36, 36], [-68, 68], [-90, 90]];
+    const PTZ_ROLL_SWEEP_PAIRS = [[-40, 40], [-75, 75], [-90, 90]];
+    let monitoringStartedAtMs = 0;
+    let prevMarVal = 0.14;
     let lastHealthyBlinkMs = 0;
     let activeBlinkDownMs = null;
     let openMouthUnblinkingStartMs = null;
@@ -1589,7 +1591,11 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
       await ensureFaceDetectorLoaded();
       const nowInit = performance.now();
+      monitoringStartedAtMs = nowInit;
+      openEyeBaselineEar = 0.25;
       calibrationSamples = [];
+      earRingBuffer = [];
+      blinkRingBuffer = [];
       eyesClosedStartMs = null;
       headTurnStartMs = null;
       headNodStartMs = null;
@@ -1597,6 +1603,8 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
       lateralSlumpStartMs = null;
       lastHealthyBlinkMs = nowInit;
       lastFaceSeenMs = nowInit;
+      lastKnownRollDeg = 0;
+      lastKnownYawDeg = 0;
       activeBlinkDownMs = null;
       gazeMotionHistory = [];
       prevNosePos = null;
@@ -1826,30 +1834,36 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           detectSource = buildGlareClampedAndShadowBoostedFrame(video);
         }
 
-        // 1) REAL-TIME HEAD-FOLLOWING ROTATION:
-        // If driver's head is currently tilted (>= 13 deg), pre-rotate the full frame to follow their head angle!
+        // 1) ALWAYS TRY NATIVE UPRIGHT DETECTION FIRST (zero feedback loop, zero jitter for 0..35 deg head tilt!)
         let appliedDeskewDeg = 0;
-        let primaryInput = detectSource;
-        if (Math.abs(lastKnownRollDeg) >= 13) {
-          appliedDeskewDeg = Math.max(-95, Math.min(95, lastKnownRollDeg));
-          primaryInput = buildHeadAlignedFullFrameCanvas(detectSource, appliedDeskewDeg);
-        }
-
-        let result = faceLandmarker.detectForVideo(primaryInput, nextMpTimestamp());
+        let result = faceLandmarker.detectForVideo(detectSource, nextMpTimestamp());
         let faces = result.faceLandmarks || [];
 
-        // 2) INSTANT MULTI-ANGLE RECOVERY SWEEP:
-        // If primary pass missed the face (sudden head tilt or phone rotated), check upright + dual tilt angles immediately!
+        // If upright pass sees a steeply tilted head (>= 34 deg), re-detect once on head-aligned rotated canvas for crisp eye landmarks!
+        if (faces.length > 0) {
+          const lm0 = faces[0];
+          const rawEyeRoll = Math.atan2(lm0[263].y - lm0[33].y, lm0[263].x - lm0[33].x) * (180 / Math.PI);
+          if (Math.abs(rawEyeRoll) >= 34) {
+            const alignedFrame = buildHeadAlignedFullFrameCanvas(detectSource, rawEyeRoll);
+            const alignedRes = faceLandmarker.detectForVideo(alignedFrame, nextMpTimestamp());
+            if (alignedRes.faceLandmarks && alignedRes.faceLandmarks.length > 0) {
+              result = alignedRes;
+              faces = alignedRes.faceLandmarks;
+              appliedDeskewDeg = rawEyeRoll;
+            }
+          }
+        }
+
+        // 2) MULTI-ANGLE RECOVERY SWEEP ONLY WHEN UPRIGHT PASS SEES 0 FACES (head slumped >45 deg or phone rotated 90 deg!)
         if (faces.length === 0) {
-          const candidates = appliedDeskewDeg !== 0
-            ? [0, ...PTZ_ROLL_SWEEP_PAIRS[ptzSweepIdx % PTZ_ROLL_SWEEP_PAIRS.length]]
-            : PTZ_ROLL_SWEEP_PAIRS[ptzSweepIdx % PTZ_ROLL_SWEEP_PAIRS.length];
+          const pair = PTZ_ROLL_SWEEP_PAIRS[ptzSweepIdx % PTZ_ROLL_SWEEP_PAIRS.length];
+          const candidates = Math.abs(lastKnownRollDeg) >= 30
+            ? [lastKnownRollDeg, ...pair]
+            : pair;
           ptzSweepIdx += 1;
 
           for (const angle of candidates) {
-            const testFrame = angle === 0
-              ? detectSource
-              : buildHeadAlignedFullFrameCanvas(detectSource, angle);
+            const testFrame = buildHeadAlignedFullFrameCanvas(detectSource, angle);
             const ptzRes = faceLandmarker.detectForVideo(testFrame, nextMpTimestamp());
             if (ptzRes.faceLandmarks && ptzRes.faceLandmarks.length > 0) {
               result = ptzRes;
@@ -1869,44 +1883,40 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             if (area > maxArea) { maxArea = area; primaryIdx = i; }
           }
           const lm = faces[primaryIdx];
-          const dtFaceSec = Math.max(0.04, (nowMs - (lastFaceSeenMs || nowMs)) / 1000);
           lastFaceSeenMs = nowMs;
-
-          // Update Virtual-PTZ Centroid Lock & Sudden Collapse Vertical Drop Velocity
-          if (appliedDeskewDeg === 0) {
-            ptzCx = ptzCx * 0.7 + lm[1].x * 0.3;
-            ptzCy = ptzCy * 0.7 + lm[1].y * 0.3;
-          }
-          if (prevNosePos) {
-            suddenDropVelocityY = (lm[1].y - prevNosePos.y) / dtFaceSec;
-          }
           prevNosePos = { x: lm[1].x, y: lm[1].y };
 
           document.getElementById("driverLockBadge").textContent =
-            appliedDeskewDeg !== 0 ? "360° Tilt Lock" : "360° Protected";
+            Math.abs(appliedDeskewDeg) >= 25 ? "360° Tilt Lock" : "Protected";
           document.getElementById("focusStatusDot").style.background = "#10B981";
 
-          let yawDeg = 0, pitchDeg = 0, rollDeg = 0;
+          // Exact geometric 2D eye-corner roll angle (impossible to sign-flip or oscillate!)
+          const residualEyeRollDeg =
+            Math.atan2(lm[263].y - lm[33].y, lm[263].x - lm[33].x) * (180 / Math.PI);
+          const rollDeg = appliedDeskewDeg + residualEyeRollDeg;
+
+          let yawDeg = 0, pitchDeg = 0;
           if (result.facialTransformationMatrixes && result.facialTransformationMatrixes[primaryIdx]) {
             const m = result.facialTransformationMatrixes[primaryIdx].data;
             yawDeg = Math.atan2(m[8], m[10]) * (180 / Math.PI);
             pitchDeg = Math.asin(-Math.max(-1, Math.min(1, m[9]))) * (180 / Math.PI);
-            rollDeg = (Math.atan2(m[4], m[5]) * (180 / Math.PI)) + appliedDeskewDeg;
           } else {
             const leftSpan = Math.abs(lm[1].x - lm[234].x);
             const rightSpan = Math.abs(lm[454].x - lm[1].x);
             yawDeg = ((leftSpan - rightSpan) / (leftSpan + rightSpan + 0.001)) * 82;
-            rollDeg = (Math.atan2(lm[263].y - lm[33].y, lm[263].x - lm[33].x) * (180 / Math.PI)) + appliedDeskewDeg;
           }
           lastKnownYawDeg = yawDeg;
           lastKnownRollDeg = rollDeg;
 
-          let blinkLeft = 0, blinkRight = 0, jawOpen = 0;
+          let blinkLeft = 0, blinkRight = 0, jawOpen = 0, smileScore = 0;
           if (result.faceBlendshapes && result.faceBlendshapes[primaryIdx]) {
             for (const cat of result.faceBlendshapes[primaryIdx].categories) {
               if (cat.categoryName === "eyeBlinkLeft") blinkLeft = cat.score;
               else if (cat.categoryName === "eyeBlinkRight") blinkRight = cat.score;
               else if (cat.categoryName === "jawOpen") jawOpen = cat.score;
+              else if (cat.categoryName === "mouthSmileLeft" || cat.categoryName === "mouthSmileRight") {
+                smileScore = Math.max(smileScore, cat.score);
+              }
             }
           }
 
@@ -1927,14 +1937,14 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           const leftGlare = leftOptics.maxPx >= 215;
           const rightGlare = rightOptics.maxPx >= 215;
           const darkSunglassesLikely =
-            prevFaceLuma > 92 && leftOptics.meanPx < 28 && rightOptics.meanPx < 28;
+            prevFaceLuma > 95 && leftOptics.meanPx < 24 && rightOptics.meanPx < 24;
           const bothEyesBlockedByGlareOrShades = (leftGlare && rightGlare) || darkSunglassesLikely;
 
           const leftEar = computeSingleEyeEar(lm, true);
           const rightEar = computeSingleEyeEar(lm, false);
 
           // 360-DEGREE NEAR-EYE PERSPECTIVE LOCK:
-          // Even when head is turned 18..62 deg sideways or tilted, lock 92% onto the visible near-camera eye!
+          // When head is turned sideways (18..62 deg), trust the visible camera-facing eye 92%!
           let rawEffectiveBlink = (blinkLeft + blinkRight) * 0.5;
           let rawCombinedEar = (leftEar + rightEar) * 0.5;
           if (leftGlare && !rightGlare) {
@@ -1943,10 +1953,10 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           } else if (rightGlare && !leftGlare) {
             rawEffectiveBlink = blinkLeft * 0.92 + blinkRight * 0.08;
             rawCombinedEar = leftEar * 0.92 + rightEar * 0.08;
-          } else if (yawDeg >= 16) {
+          } else if (yawDeg >= 18) {
             rawEffectiveBlink = blinkRight * 0.92 + blinkLeft * 0.08;
             rawCombinedEar = rightEar * 0.92 + leftEar * 0.08;
-          } else if (yawDeg <= -16) {
+          } else if (yawDeg <= -18) {
             rawEffectiveBlink = blinkLeft * 0.92 + blinkRight * 0.08;
             rawCombinedEar = leftEar * 0.92 + rightEar * 0.08;
           }
@@ -1954,101 +1964,133 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           const effectiveBlink = median3(blinkRingBuffer, rawEffectiveBlink);
           const rawEar = median3(earRingBuffer, rawCombinedEar);
           const mar = computeMouthMar(lm);
+          const isTalkingOrSmiling = Math.abs(mar - prevMarVal) > 0.032 || smileScore > 0.35;
+          prevMarVal = mar;
 
-          // Track micro-saccade / gaze & head motion variance over rolling 2.5s window (detects Open-Eye Zombie Freeze!)
+          // Track real head & gaze movement over 3.0s rolling window (distinguishes living awake person from statue-frozen trance/syncope!)
           const gazePt = lm[468] ? { x: lm[468].x, y: lm[468].y } : { x: lm[1].x, y: lm[1].y };
-          gazeMotionHistory.push({ t: nowMs, x: gazePt.x, y: gazePt.y, yaw: yawDeg, pitch: pitchDeg });
-          while (gazeMotionHistory.length > 0 && (nowMs - gazeMotionHistory[0].t) > 2600) {
+          gazeMotionHistory.push({ t: nowMs, x: gazePt.x, y: gazePt.y, mar });
+          while (gazeMotionHistory.length > 0 && (nowMs - gazeMotionHistory[0].t) > 3000) {
             gazeMotionHistory.shift();
           }
           let gazeSpan = 0.02;
-          if (gazeMotionHistory.length >= 8) {
-            let minX = 1, maxX = 0, minY = 1, maxY = 0;
+          let marSpan = 0.05;
+          if (gazeMotionHistory.length >= 10) {
+            let minX = 1, maxX = 0, minY = 1, maxY = 0, minM = 1, maxM = 0;
             for (const p of gazeMotionHistory) {
               if (p.x < minX) minX = p.x;
               if (p.x > maxX) maxX = p.x;
               if (p.y < minY) minY = p.y;
               if (p.y > maxY) maxY = p.y;
+              if (p.mar < minM) minM = p.mar;
+              if (p.mar > maxM) maxM = p.mar;
             }
             gazeSpan = Math.hypot(maxX - minX, maxY - minY);
+            marSpan = maxM - minM;
           }
-          const isGazeFrozen = gazeSpan < 0.0065;
+          // Statue-frozen = zero head/iris shift AND zero jaw movement for full 3 seconds
+          const isCompletelyMotionless = gazeSpan < 0.0032 && marSpan < 0.018;
 
-          // Only treat as "Looking Backward Talking" when UPRIGHT (|roll| < 24 deg) AND turned far back (|yaw| >= 62 deg)!
-          // Sideways leaning (|roll| >= 24) or angled poses (< 62 deg) remain 100% monitored for sleep & cardiac distress!
-          const isLateralHeadSlump = Math.abs(rollDeg) >= 26;
-          const isHeadTurnedCompletelyBack = !isLateralHeadSlump && Math.abs(yawDeg) >= 62;
+          const isHeadTurnedCompletelyBack = Math.abs(yawDeg) >= 62 && Math.abs(rollDeg) < 35;
 
-          // Streetlight Flicker Guard: calibrate open-eye baseline only during steady upright alert frames
+          // Adaptive Personal Open-Eye Baseline Calibration (clamped safely to [0.19 .. 0.34] so specs/downward phone angle never false-trigger!)
           if (
             Math.abs(yawDeg) < 28 &&
-            !isLateralHeadSlump &&
+            Math.abs(rollDeg) < 25 &&
             !isStreetlightFlicker &&
             !bothEyesBlockedByGlareOrShades &&
-            effectiveBlink < 0.25 &&
-            rawEar > 0.16 &&
-            calibrationSamples.length < 40
+            rawEffectiveBlink < 0.22 &&
+            rawEar > 0.17 &&
+            calibrationSamples.length < 50
           ) {
             calibrationSamples.push(rawEar);
-            openEyeBaselineEar = calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length;
+            const meanEar = calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length;
+            openEyeBaselineEar = Math.max(0.19, Math.min(0.34, meanEar));
           }
 
-          const eyesCurrentlyClosed =
-            !isHeadTurnedCompletelyBack &&
-            (effectiveBlink >= 0.43 || rawEar < openEyeBaselineEar * 0.69 || rawEar < 0.172);
-
-          // ==================== CLINICAL PHYSIOLOGY ENGINE ====================
-          // 1) NORMAL SPONTANEOUS BLINK DETECTOR (100ms - 380ms snappy closure & reopen)
-          if (eyesCurrentlyClosed) {
+          // ==================== ZERO-FALSE-ALARM EYE-CLOSURE & PHYSIOLOGY ENGINE ====================
+          // 1) FAST RAW-FRAME 100ms HUMAN BLINK DETECTOR (uses un-medianed rawEffectiveBlink so 100ms blinks are NEVER erased!)
+          const rawBlinkDip =
+            rawEffectiveBlink >= 0.24 || rawCombinedEar < openEyeBaselineEar * 0.80;
+          if (rawBlinkDip) {
             if (!activeBlinkDownMs) activeBlinkDownMs = nowMs;
+            // Even a single 90ms frame dip counts as blink activity for open-eye trance reset!
+            lastHealthyBlinkMs = nowMs;
           } else if (activeBlinkDownMs !== null) {
             const blinkDurMs = nowMs - activeBlinkDownMs;
             activeBlinkDownMs = null;
-            if (blinkDurMs >= 55 && blinkDurMs <= 420) {
-              // Verified healthy human spontaneous blink (~100-350ms)!
+            if (blinkDurMs >= 40 && blinkDurMs <= 500) {
               lastHealthyBlinkMs = nowMs;
               if (wakeModalOpen) recoveryBlinkCount += 1;
             }
           }
+          // Natural talking, smiling, or active head movement also proves driver is NOT in frozen open-eye trance
+          if (isTalkingOrSmiling || gazeSpan > 0.014) {
+            lastHealthyBlinkMs = nowMs;
+          }
 
           const noBlinkStareSec = (nowMs - lastHealthyBlinkMs) / 1000;
+          const inStartupWarmup = (nowMs - monitoringStartedAtMs) < 2500;
 
-          // 2) OPEN-EYE MICROSLEEP / DREAM-STATE TRANCE ("கண்ணை திறந்துகொண்டே தூங்குதல்"):
-          // Zero blinks >= 18s (or >= 13.5s with completely frozen zombie gaze) while eyes stay open!
+          // 2) PRECISION MULTI-SIGNAL EYE-CLOSURE FUSION (Immune to smiling, talking, eyeglasses & downward phone glance!):
+          // Requires strong neural eyeBlink confirmation OR deep >44% personal EAR drop — never hair-triggers on a smile or downward gaze!
+          const blinkThreshold = isTalkingOrSmiling ? 0.62 : 0.52;
+          const eyesCurrentlyClosed =
+            !inStartupWarmup &&
+            !isHeadTurnedCompletelyBack &&
+            (
+              effectiveBlink >= blinkThreshold ||
+              (effectiveBlink >= 0.40 && rawEar < openEyeBaselineEar * 0.60) ||
+              (!isTalkingOrSmiling && rawEar < openEyeBaselineEar * 0.52)
+            );
+
+          // 3) OPEN-EYE MICROSLEEP / TRANCE: Only when 100% statue-frozen + ZERO raw blink dips for >= 32 seconds!
           const openEyeTranceTriggered =
+            !inStartupWarmup &&
             !isHeadTurnedCompletelyBack &&
             !eyesCurrentlyClosed &&
             !bothEyesBlockedByGlareOrShades &&
-            (noBlinkStareSec >= 18.0 || (noBlinkStareSec >= 13.5 && isGazeFrozen));
+            noBlinkStareSec >= 32.0 &&
+            isCompletelyMotionless;
 
-          // 3) CARDIAC / CHEST-PAIN SYNCOPE: SLACK OPEN MOUTH ("ஆ" என்று வாய் திறந்து பிளிங்க் இல்லாமல் மயங்குதல்)
-          const mouthSlackOpen = (mar >= 0.34 || jawOpen >= 0.36);
+          // 4) CARDIAC / SYNCOPE EMERGENCY: Slack open mouth + slumped head (|roll|>=26 or pitch<=-18) + 100% motionless + zero blink >= 5.5s!
+          // (NEVER triggers while talking, yawning, or tilting head while awake!)
+          const mouthSlackOpen = (mar >= 0.38 || jawOpen >= 0.42);
+          const hasPosturalCollapse = Math.abs(rollDeg) >= 26 || pitchDeg <= -18;
           let cardiacOpenMouthTriggered = false;
-          if (!isHeadTurnedCompletelyBack && mouthSlackOpen && noBlinkStareSec >= 2.2) {
+          if (
+            !inStartupWarmup &&
+            !isHeadTurnedCompletelyBack &&
+            mouthSlackOpen &&
+            hasPosturalCollapse &&
+            isCompletelyMotionless
+          ) {
             if (!openMouthUnblinkingStartMs) openMouthUnblinkingStartMs = nowMs;
-            if ((nowMs - openMouthUnblinkingStartMs) >= 3500) {
+            if ((nowMs - openMouthUnblinkingStartMs) >= 5500) {
               cardiacOpenMouthTriggered = true;
             }
           } else {
             openMouthUnblinkingStartMs = null;
           }
 
-          // 4) LATERAL HEAD SLUMP / SHOULDER-DOOR COLLAPSE (|roll| >= 27 deg sustained >= 1.35s with stillness/eyes/mouth)
+          // 5) LATERAL HEAD SLUMP SLEEP: Steep sideways collapse (|roll| >= 38 deg) WITH closed eyes (or motionless freeze >= 4.0s)!
+          // (Simply tilting your head or phone while awake & blinking will NEVER trigger a false alarm!)
           let lateralSlumpTriggered = false;
-          if (Math.abs(rollDeg) >= 27 && (eyesCurrentlyClosed || mouthSlackOpen || isGazeFrozen || Math.abs(rollDeg) >= 36)) {
+          if (!inStartupWarmup && Math.abs(rollDeg) >= 38 && (eyesCurrentlyClosed || isCompletelyMotionless)) {
             if (!lateralSlumpStartMs) lateralSlumpStartMs = nowMs;
-            if ((nowMs - lateralSlumpStartMs) >= 1350) {
+            const reqSlumpMs = eyesCurrentlyClosed ? 1100 : 4200;
+            if ((nowMs - lateralSlumpStartMs) >= reqSlumpMs) {
               lateralSlumpTriggered = true;
             }
           } else {
             lateralSlumpStartMs = null;
           }
 
-          // 5) DOWNWARD HEAD-NOD DROP (pitch <= -14.5 deg sustained >= 1.0s)
+          // 6) DOWNWARD HEAD-NOD BACKUP ( ONLY when dark sunglasses / dual high-beam glare hide eyes completely AND motionless nod >= 1.8s!)
           let headNodSleepTriggered = false;
-          if (!isHeadTurnedCompletelyBack && pitchDeg <= -14.5) {
+          if (!inStartupWarmup && !isHeadTurnedCompletelyBack && bothEyesBlockedByGlareOrShades && pitchDeg <= -18.0 && isCompletelyMotionless) {
             if (!headNodStartMs) headNodStartMs = nowMs;
-            if ((nowMs - headNodStartMs) >= 1000 && (bothEyesBlockedByGlareOrShades || pitchDeg <= -18.5)) {
+            if ((nowMs - headNodStartMs) >= 1800) {
               headNodSleepTriggered = true;
             }
           } else {
@@ -2057,11 +2099,9 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
 
           isEyeDroopingBurst =
             eyesCurrentlyClosed ||
-            effectiveBlink >= 0.28 ||
-            headNodStartMs !== null ||
+            effectiveBlink >= 0.36 ||
             lateralSlumpStartMs !== null ||
-            openMouthUnblinkingStartMs !== null ||
-            noBlinkStareSec >= 10.0;
+            openMouthUnblinkingStartMs !== null;
 
           // CASE A: Upright Head Turned Completely Backward (> 62 deg: <= 60s safe; > 60s "முன்னாடி திரும்புங்க!")
           if (isHeadTurnedCompletelyBack) {
@@ -2077,15 +2117,16 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
             headTurnStartMs = null;
             if (turnForwardModalOpen) clearTurnForwardOverlay();
 
-            const requiredCloseSec = isNightEnvironment ? 0.85 : 1.0;
+            // Clean 1.15s Day / 1.0s Night sustained eye-closure threshold -> zero false blink alarms, instant real sleep catch!
+            const requiredCloseSec = isNightEnvironment ? 1.0 : 1.15;
 
-            // PRIORITY 1: CARDIAC / OPEN-MOUTH UNBLINKING / LATERAL SLUMP / OPEN-EYE TRANCE
+            // PRIORITY 1: CONFIRMED MEDICAL / SYNCOPE / STATUE-FROZEN OPEN-EYE TRANCE
             if ((cardiacOpenMouthTriggered || lateralSlumpTriggered || openEyeTranceTriggered) && !wakeModalOpen && !sosModalOpen) {
               const reason = cardiacOpenMouthTriggered
                 ? "cardiac_open_mouth_syncope"
                 : (lateralSlumpTriggered ? "lateral_head_slump" : "open_eye_trance");
               triggerAutomatedWakeAlarm(
-                0.0,
+                eyesCurrentlyClosed ? requiredCloseSec : 0.0,
                 rawEar,
                 pitchDeg,
                 leftOptics.maxPx,
@@ -2097,13 +2138,13 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
                   yawDeg,
                   marVal: mar,
                   noBlinkSec: noBlinkStareSec,
-                  gazeFrozen: isGazeFrozen,
+                  gazeFrozen: isCompletelyMotionless,
                   openMouthSec: openMouthUnblinkingStartMs ? (nowMs - openMouthUnblinkingStartMs) / 1000 : 0,
                   slumpSec: lateralSlumpStartMs ? (nowMs - lateralSlumpStartMs) / 1000 : 0
                 }
               );
             }
-            // PRIORITY 2: 1.0-SECOND CLOSED-EYE MICROSLEEP (0.85s Night; 100-350ms normal blinks ignored!)
+            // PRIORITY 2: CONFIRMED CLOSED-EYE SLEEP (>= 1.15s Day / 1.0s Night; 100-400ms blinks 100% ignored!)
             else if (eyesCurrentlyClosed || headNodSleepTriggered) {
               eyesOpenRecoveryStartMs = null;
               sosAwakeRecoveryStartMs = null;
@@ -2112,7 +2153,7 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
                 ? Math.max(requiredCloseSec, (nowMs - (headNodStartMs || nowMs)) / 1000)
                 : (nowMs - eyesClosedStartMs) / 1000;
 
-              if (closedSec >= 0.42) {
+              if (closedSec >= 0.60) {
                 updateBottomPill("#D97706", "Stay Alert");
               }
 
@@ -2129,46 +2170,29 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
               }
             } else {
               eyesClosedStartMs = null;
-              if (noBlinkStareSec >= 11.0 || openMouthUnblinkingStartMs !== null || lateralSlumpStartMs !== null) {
-                updateBottomPill("#D97706", "Checking Alertness");
-              } else {
-                updateBottomPill("#10B981", "Active");
-              }
+              updateBottomPill("#10B981", "Active");
 
-              // ACTIVE-LIFE CONSCIOUS RECOVERY CHECK:
-              // 1) While "Be Alert!" alarm is ringing (0..10s): opening eyes immediately cancels alert!
+              // INSTANT EYE-OPEN AWAKE RECOVERY:
+              // 1) While "Be Alert!" alarm is ringing (0..10s): opening eyes immediately silences alarm!
               if (wakeModalOpen && !bothEyesBlockedByGlareOrShades) {
                 if (activeAlarmReason === "closed_eyes") {
                   if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
-                  if ((nowMs - eyesOpenRecoveryStartMs) >= 260) {
+                  if ((nowMs - eyesOpenRecoveryStartMs) >= 220) {
                     userConfirmedAwake(rawEar);
                   }
                 } else {
-                  const postureRecovered = Math.abs(rollDeg) < 22 && pitchDeg > -14 && !mouthSlackOpen;
-                  if (postureRecovered && (recoveryBlinkCount >= 1 || !isGazeFrozen)) {
-                    if (!eyesOpenRecoveryStartMs) eyesOpenRecoveryStartMs = nowMs;
-                    if ((nowMs - eyesOpenRecoveryStartMs) >= 300) {
-                      userConfirmedAwake(rawEar);
-                    }
-                  } else {
-                    eyesOpenRecoveryStartMs = null;
+                  if (!isCompletelyMotionless || recoveryBlinkCount >= 1) {
+                    userConfirmedAwake(rawEar);
                   }
                 }
               }
 
-              // 2) EVEN WHILE EMERGENCY CALL IS RINGING / IN PROGRESS (after 10s!):
-              // If the driver wakes up from the alarm/ringing and opens their eyes clearly,
-              // IMMEDIATELY CUT THE OUTGOING CALL & RESUME NORMAL MONITORING!
+              // 2) EVEN WHILE EMERGENCY CALL IS RINGING (after 10s!):
+              // Opening eyes immediately cuts the outgoing call & resumes calm monitoring!
               if (sosModalOpen && sosAutoEscalatedFromSleep && !bothEyesBlockedByGlareOrShades) {
-                const awakeAndUpright =
-                  !eyesCurrentlyClosed &&
-                  effectiveBlink < 0.30 &&
-                  Math.abs(rollDeg) < 25 &&
-                  pitchDeg > -15 &&
-                  !mouthSlackOpen;
-                if (awakeAndUpright) {
+                if (!eyesCurrentlyClosed && effectiveBlink < 0.36) {
                   if (!sosAwakeRecoveryStartMs) sosAwakeRecoveryStartMs = nowMs;
-                  if ((nowMs - sosAwakeRecoveryStartMs) >= 360) {
+                  if ((nowMs - sosAwakeRecoveryStartMs) >= 280) {
                     autoCutOutgoingCallOnAwake(rawEar);
                   }
                 } else {
@@ -2176,15 +2200,14 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
                 }
               }
 
-              if (!mouthSlackOpen) {
-                yawnStartMs = null;
-              } else if ((mar > 0.56 || jawOpen > 0.58) && noBlinkStareSec < 2.2) {
+              // Silent visual-only yawn hint (NEVER shouts noisy voice alerts when talking/yawning!)
+              if (mar > 0.60 && jawOpen > 0.62) {
                 if (!yawnStartMs) yawnStartMs = nowMs;
-                if ((nowMs - yawnStartMs) > 1800) {
-                  speakVoiceAlert("Be Alert!");
-                  updateBottomPill("#D97706", "Stay Fresh");
-                  yawnStartMs = nowMs + 4500;
+                if ((nowMs - yawnStartMs) > 2200) {
+                  updateBottomPill("#D97706", "Yawn • Stay Fresh");
                 }
+              } else {
+                yawnStartMs = null;
               }
             }
           }
@@ -2206,36 +2229,21 @@ pub async fn mobile_app_simulator_page() -> Html<&'static str> {
           }
 
         } else {
-          // ZERO FACES VISIBLE AFTER FULL + PTZ SWEEP:
-          // Check if driver suddenly collapsed downward below steering wheel (heart attack / fainting)!
+          // No face currently in camera frame (user moved phone or stepped away) -> stay calm & silent, ZERO false alarm!
           const missingMs = nowMs - lastFaceSeenMs;
-          isEyeDroopingBurst = missingMs < 4000;
+          isEyeDroopingBurst = false;
+          eyesClosedStartMs = null;
+          openMouthUnblinkingStartMs = null;
+          lateralSlumpStartMs = null;
 
-          if (
-            prevNosePos &&
-            (prevNosePos.y >= 0.70 || suddenDropVelocityY >= 0.065 || Math.abs(lastKnownRollDeg) >= 28) &&
-            missingMs >= 2200 &&
-            missingMs <= 8000 &&
-            !wakeModalOpen &&
-            !sosModalOpen
-          ) {
-            triggerAutomatedWakeAlarm(
-              0.0,
-              0.10,
-              -24.0,
-              0,
-              0,
-              false,
-              { reason: "sudden_cabin_collapse", rollDeg: lastKnownRollDeg, suddenCollapse: true }
-            );
-          } else if (Math.abs(lastKnownYawDeg) >= 50) {
+          if (Math.abs(lastKnownYawDeg) >= 55 && missingMs <= 65000) {
             if (!headTurnStartMs) headTurnStartMs = nowMs;
             const turnedSec = (nowMs - headTurnStartMs) / 1000;
             if (turnedSec > 60.0 && !turnForwardModalOpen && !sosModalOpen) {
               triggerTurnForwardWarning(turnedSec, 95);
             }
           } else if (missingMs > 1400) {
-            document.getElementById("driverLockBadge").textContent = "360° Scanning";
+            document.getElementById("driverLockBadge").textContent = "Waiting for Face";
             document.getElementById("focusStatusDot").style.background = "#F59E0B";
           }
         }

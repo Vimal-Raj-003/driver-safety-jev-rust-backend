@@ -22,7 +22,9 @@ class DriveSafeState extends ChangeNotifier {
     _startLiveRemoteConfigSync();
   }
 
-  static const String clientAppVersion = '1.0.0';
+  static const String clientAppVersion = '1.0.2';
+  // Pre-production testing flag: set to false right before final Google Play Store .aab upload
+  static const bool kEnablePreProdInAppUpdater = true;
 
   // Server-Driven UI & OTA Auto-Update State (Amazon / Flipkart / Instagram style)
   int _remoteConfigVersion = 0;
@@ -36,9 +38,9 @@ class DriveSafeState extends ChangeNotifier {
   int _remoteNightSpeedLimitKmh = 80;
   bool _otaSoftUpdateAvailable = false;
   bool _otaForceUpdateRequired = false;
-  String _otaLatestVersion = '1.0.0';
+  String _otaLatestVersion = '1.0.2';
   String _otaApkDownloadUrl =
-      'https://driveguard.vimsenterprise.com/downloads/driveguard-latest.apk';
+      'https://driveguard.vimsenterprise.com/downloads/DriveGuard-release.apk';
   String _otaReleaseNotes = '';
   Timer? _remoteConfigPoller;
 

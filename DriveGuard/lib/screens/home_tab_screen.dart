@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
+import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -282,6 +283,83 @@ class HomeTabScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
+
+          // Pre-Production In-App Auto-Update Banner (easily disabled before Play Store .aab)
+          if (DriveSafeState.kEnablePreProdInAppUpdater &&
+              appState.otaSoftUpdateAvailable) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF1E78F0), Color(0xFF0284C7)],
+                ),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: AppColors.softCardShadow,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.system_update_rounded,
+                    color: Colors.white,
+                    size: 26,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'New Update Available (v${appState.otaLatestVersion})',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          appState.otaReleaseNotes.isNotEmpty
+                              ? appState.otaReleaseNotes
+                              : 'Tap Update Now — installs directly without uninstalling.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.primaryBlue,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () =>
+                        VisionBridge.openExternalUrl(appState.otaApkDownloadUrl),
+                    child: const Text(
+                      'Update Now',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // Hero Car Illustration Card matching Image 1 Screen #4
           Container(

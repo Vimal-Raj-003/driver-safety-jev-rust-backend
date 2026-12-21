@@ -35,6 +35,27 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   _MapFlowStage _stage = _MapFlowStage.search;
   int _selectedWayIdx = 0; // 0 = Fastest Route, 1 = Safest Route
   Offset _pinPos = const Offset(0.62, 0.38);
+  final TransformationController _mapTransformCtrl = TransformationController();
+
+  @override
+  void dispose() {
+    _mapTransformCtrl.dispose();
+    super.dispose();
+  }
+
+  void _handleDoubleTapZoom(Size mapSize) {
+    final currentScale = _mapTransformCtrl.value.getMaxScaleOnAxis();
+    if (currentScale > 1.35) {
+      _mapTransformCtrl.value = Matrix4.identity();
+    } else {
+      const targetScale = 2.1;
+      final dx = -(mapSize.width * (targetScale - 1) / 2);
+      final dy = -(mapSize.height * (targetScale - 1) / 2);
+      _mapTransformCtrl.value = Matrix4.identity()
+        ..translateByDouble(dx, dy, 0.0, 1.0)
+        ..scaleByDouble(targetScale, targetScale, 1.0, 1.0);
+    }
+  }
 
   String _destName = 'OMR Tech Corridor';
   String _baseKm = '5.8';
@@ -255,25 +276,39 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
           body: LayoutBuilder(
             builder: (context, constraints) {
               final mapSize = Size(constraints.maxWidth, constraints.maxHeight);
-              return GestureDetector(
-                onTapDown: (d) => _updatePinFromTap(d.localPosition, mapSize),
-                onPanUpdate: (d) => _updatePinFromTap(d.localPosition, mapSize),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Interactive Google-Map-Style Canvas
-                    CustomPaint(
-                      painter: _NavigationMapPainter(
-                        showTwoWays: _stage == _MapFlowStage.routeSelect,
-                        selectedWayIdx: _selectedWayIdx,
-                        showRoute: _stage == _MapFlowStage.routeSelect ||
-                            _stage == _MapFlowStage.navigating ||
-                            _stage == _MapFlowStage.arrived,
-                        pinNormalized: _pinPos,
-                        showPin: _stage != _MapFlowStage.search,
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Smooth Finger-Gesture Pinch-to-Zoom, Double-Tap Zoom & Drag-to-Pan Map
+                  InteractiveViewer(
+                    transformationController: _mapTransformCtrl,
+                    minScale: 0.85,
+                    maxScale: 4.5,
+                    panEnabled: true,
+                    scaleEnabled: true,
+                    boundaryMargin: const EdgeInsets.all(220),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onDoubleTap: () => _handleDoubleTapZoom(mapSize),
+                      onTapDown: (d) => _updatePinFromTap(d.localPosition, mapSize),
+                      child: SizedBox(
+                        width: mapSize.width,
+                        height: mapSize.height,
+                        child: CustomPaint(
+                          painter: _NavigationMapPainter(
+                            showTwoWays: _stage == _MapFlowStage.routeSelect,
+                            selectedWayIdx: _selectedWayIdx,
+                            showRoute: _stage == _MapFlowStage.routeSelect ||
+                                _stage == _MapFlowStage.navigating ||
+                                _stage == _MapFlowStage.arrived,
+                            pinNormalized: _pinPos,
+                            showPin: _stage != _MapFlowStage.search,
+                          ),
+                        ),
                       ),
                     ),
-                    SafeArea(
+                  ),
+                  SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
                         child: Column(
@@ -876,24 +911,49 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                         ),
                       ),
                     ),
-                    // Always-Visible 3-Color Floating Side Speed Toggle Pill (on top of Stack)
+                    // Always-Visible 3-Color Floating Side Speed Pill + Recenter GPS Button
                     Positioned(
                       right: 14,
-                      top: constraints.maxHeight * 0.42,
-                      child: _MapSideSpeedPill(
-                        speedKmh: widget.appState.currentSpeedKmh,
-                        speedLimit: widget.appState.speedLimitKmh,
-                        onTapCycleDemo: () {
-                          final cur = widget.appState.currentSpeedKmh;
-                          // Cycle through all 3 speed color stages: Safe (Green) -> Moderate (Amber) -> Overspeed (Red)
-                          final next = cur <= 60 ? 74 : (cur <= 80 ? 96 : 52);
-                          widget.appState.setSimulatedSpeed(next);
-                        },
+                      top: constraints.maxHeight * 0.39,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _MapSideSpeedPill(
+                            speedKmh: widget.appState.currentSpeedKmh,
+                            speedLimit: widget.appState.speedLimitKmh,
+                            onTapCycleDemo: () {
+                              final cur = widget.appState.currentSpeedKmh;
+                              final next = cur <= 60 ? 74 : (cur <= 80 ? 96 : 52);
+                              widget.appState.setSimulatedSpeed(next);
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                          Tooltip(
+                            message: 'Recenter Map',
+                            child: InkWell(
+                              onTap: () => _mapTransformCtrl.value = Matrix4.identity(),
+                              borderRadius: BorderRadius.circular(22),
+                              child: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.95),
+                                  shape: BoxShape.circle,
+                                  boxShadow: AppColors.softCardShadow,
+                                ),
+                                child: const Icon(
+                                  Icons.my_location_rounded,
+                                  color: AppColors.primaryBlue,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                ),
-              );
+                );
             },
           ),
         );

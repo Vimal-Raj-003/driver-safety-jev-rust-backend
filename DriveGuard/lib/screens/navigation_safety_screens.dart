@@ -1,4 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
@@ -67,7 +70,118 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
     );
   }
 
+  LatLng? _selectedDestCoord;
+  List<LatLng> _realRoutePoints = const [];
+  bool _isFetchingRoute = false;
+
+  Future<void> _fetchRealRoadRoute(LatLng origin, LatLng dest) async {
+    if (!mounted) return;
+    setState(() => _isFetchingRoute = true);
+    try {
+      final url = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/'
+        '${origin.longitude},${origin.latitude};${dest.longitude},${dest.latitude}'
+        '?overview=full&geometries=geojson&steps=true',
+      );
+      final res = await http.get(url).timeout(const Duration(seconds: 7));
+      if (res.statusCode == 200 && mounted) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final routes = data['routes'] as List<dynamic>? ?? const [];
+        if (routes.isNotEmpty) {
+          final r0 = routes.first as Map<String, dynamic>;
+          final distKm = ((r0['distance'] as num?)?.toDouble() ?? 5000) / 1000.0;
+          final durMin =
+              (((r0['duration'] as num?)?.toDouble() ?? 600) / 60.0).round().clamp(1, 999);
+          final coords =
+              ((r0['geometry'] as Map<String, dynamic>?)?['coordinates'] as List<dynamic>?) ??
+                  const [];
+          final pts = coords
+              .whereType<List<dynamic>>()
+              .where((c) => c.length >= 2)
+              .map((c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()))
+              .toList();
+
+          String nextTurn = 'Follow highlighted route';
+          String nextDist = 'in 300 m';
+          final legs = r0['legs'] as List<dynamic>? ?? const [];
+          if (legs.isNotEmpty) {
+            final steps = (legs.first as Map<String, dynamic>)['steps'] as List<dynamic>? ?? const [];
+            if (steps.length > 1) {
+              final st = steps[1] as Map<String, dynamic>;
+              final maneuver = st['maneuver'] as Map<String, dynamic>?;
+              final mType = (maneuver?['type'] as String? ?? 'continue');
+              final mod = (maneuver?['modifier'] as String? ?? '').trim();
+              final roadName = (st['name'] as String? ?? '').trim();
+              final stepM = ((st['distance'] as num?)?.toDouble() ?? 300).round();
+              nextTurn = '${mType[0].toUpperCase()}${mType.substring(1)}'
+                  '${mod.isNotEmpty ? ' $mod' : ''}'
+                  '${roadName.isNotEmpty ? ' onto $roadName' : ''}';
+              nextDist = stepM >= 1000
+                  ? 'in ${(stepM / 1000.0).toStringAsFixed(1)} km'
+                  : 'in $stepM m';
+            }
+          }
+
+          setState(() {
+            _realRoutePoints = pts;
+            _baseKm = distKm.toStringAsFixed(1);
+            _baseMin = durMin;
+            _turnInstruction = nextTurn;
+            _turnDistance = nextDist;
+            _isOfflineMapMode = false;
+          });
+          _syncNavSession();
+          try {
+            _flutterMapCtrl.move(
+              LatLng(
+                (origin.latitude + dest.latitude) / 2,
+                (origin.longitude + dest.longitude) / 2,
+              ),
+              distKm > 30 ? 10.5 : (distKm > 10 ? 12.2 : 13.8),
+            );
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // Offline / No signal -> keep offline GPS banner active
+      if (mounted) {
+        setState(() => _isOfflineMapMode = true);
+      }
+    } finally {
+      if (mounted) setState(() => _isFetchingRoute = false);
+    }
+  }
+
+  Future<List<({String name, double lat, double lng})>> _searchPlacesOnline(
+    String query,
+  ) async {
+    final q = query.trim();
+    if (q.length < 3) return const [];
+    try {
+      final url = Uri.parse(
+        'https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&q=${Uri.encodeComponent(q)}',
+      );
+      final res = await http.get(
+        url,
+        headers: const {'User-Agent': 'DriveGuardApp/1.0 (driveguard.vimsenterprise.com)'},
+      ).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final list = jsonDecode(res.body) as List<dynamic>;
+        return list.whereType<Map<String, dynamic>>().map((item) {
+          final disp = (item['display_name'] as String? ?? q).split(',').take(2).join(', ');
+          return (
+            name: disp.trim(),
+            lat: double.tryParse(item['lat']?.toString() ?? '') ?? 13.0827,
+            lng: double.tryParse(item['lon']?.toString() ?? '') ?? 80.2707,
+          );
+        }).toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   LatLng _destinationLatLng(LatLng origin) {
+    if (_selectedDestCoord != null) return _selectedDestCoord!;
     final lower = _destName.toLowerCase();
     if (lower.contains('airport') || lower.contains('maa')) {
       return const LatLng(12.9941, 80.1709);
@@ -146,22 +260,28 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
 
   void _selectDestination({
     required String name,
+    LatLng? destCoord,
     String km = '8.4',
     int min = 16,
     String turn = 'Continue Straight',
     String dist = 'in 750 m',
   }) {
+    final origin = LatLng(widget.appState.currentLat, widget.appState.currentLng);
     setState(() {
       _destName = name;
+      _selectedDestCoord = destCoord;
+      _realRoutePoints = const [];
       _baseKm = km;
       _baseMin = min;
       _turnInstruction = turn;
       _turnDistance = dist;
       _pinPos = const Offset(0.64, 0.36);
       _selectedWayIdx = 0;
-      _stage = _MapFlowStage.pinConfirm;
+      _stage = _MapFlowStage.routeSelect;
     });
     _syncNavSession();
+    final targetCoord = destCoord ?? _destinationLatLng(origin);
+    unawaited(_fetchRealRoadRoute(origin, targetCoord));
   }
 
   void _openDestinationSheet() {
@@ -232,16 +352,42 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                 controller: destCtrl,
                 autofocus: true,
                 textInputAction: TextInputAction.search,
-                onSubmitted: (val) {
+                onSubmitted: (val) async {
                   final text = val.trim();
-                  if (text.isNotEmpty) {
-                    Navigator.pop(ctx);
+                  if (text.isEmpty) return;
+                  final hits = await _searchPlacesOnline(text);
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  if (hits.isNotEmpty) {
+                    _selectDestination(
+                      name: hits.first.name,
+                      destCoord: LatLng(hits.first.lat, hits.first.lng),
+                    );
+                  } else {
                     _selectDestination(name: text);
                   }
                 },
                 decoration: InputDecoration(
-                  hintText: 'Type destination (e.g. Marina Beach, Mall)',
+                  hintText: 'Search any city, street or landmark...',
                   prefixIcon: const Icon(Icons.place_rounded, color: AppColors.dangerRed),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.search_rounded, color: AppColors.primaryBlue),
+                    onPressed: () async {
+                      final text = destCtrl.text.trim();
+                      if (text.isEmpty) return;
+                      final hits = await _searchPlacesOnline(text);
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      if (hits.isNotEmpty) {
+                        _selectDestination(
+                          name: hits.first.name,
+                          destCoord: LatLng(hits.first.lat, hits.first.lng),
+                        );
+                      } else {
+                        _selectDestination(name: text);
+                      }
+                    },
+                  ),
                   filled: true,
                   fillColor: Colors.white,
                   border: OutlineInputBorder(
@@ -366,7 +512,9 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                             PolylineLayer(
                               polylines: [
                                 Polyline(
-                                  points: [userLatLng, destLatLng],
+                                  points: _realRoutePoints.length >= 2
+                                      ? _realRoutePoints
+                                      : [userLatLng, destLatLng],
                                   color: _selectedWayIdx == 0
                                       ? AppColors.primaryBlue
                                       : AppColors.safeGreen,

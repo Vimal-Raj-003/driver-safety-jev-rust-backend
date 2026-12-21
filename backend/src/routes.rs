@@ -96,6 +96,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/whatsapp-link", get(whatsapp_auth::whatsapp_sender_link_page))
         .route("/api/auth/whatsapp/status", get(whatsapp_auth::whatsapp_sender_status))
         .route("/api/auth/whatsapp/pair-sender", post(whatsapp_auth::pair_configured_whatsapp_sender))
+        .route("/api/auth/phone/direct", post(whatsapp_auth::direct_phone_auth))
         .route("/api/auth/whatsapp/send-otp", post(whatsapp_auth::send_whatsapp_otp))
         .route("/api/auth/whatsapp/verify-otp", post(whatsapp_auth::verify_whatsapp_otp))
         .route("/api/auth/email/send-otp", post(whatsapp_auth::send_email_otp))

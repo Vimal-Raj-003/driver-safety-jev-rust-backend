@@ -537,6 +537,25 @@ class DriveSafeState extends ChangeNotifier {
   }
 
   Future<({bool ok, bool needsProfileSetup, String message})>
+      directPhoneRegisterOrLogin({
+    required String mobileNumber,
+  }) async {
+    final res = await api.directPhoneAuth(mobileNumber: mobileNumber);
+    if (res['ok'] != true) {
+      return (
+        ok: false,
+        needsProfileSetup: false,
+        message: res['error']?.toString() ?? 'Could not register mobile number.',
+      );
+    }
+    return _applyVerifiedAuthPayload(
+      res,
+      fallbackMobile: mobileNumber,
+      fallbackEmail: '',
+    );
+  }
+
+  Future<({bool ok, bool needsProfileSetup, String message})>
       signInWithPassword({
     required String identifier,
     required String password,
@@ -1052,6 +1071,48 @@ class DriveSafeState extends ChangeNotifier {
         final idx = _contacts.indexWhere((c) => c.id == tempId);
         if (idx >= 0) {
           _contacts[idx] = _contacts[idx].copyWith(id: backendId);
+          notifyListeners();
+        }
+      }
+    }());
+  }
+
+  void updateEmergencyContact({
+    required String id,
+    required String name,
+    required String relation,
+    required String phone,
+    bool isPrimary = false,
+  }) {
+    final idx = _contacts.indexWhere((c) => c.id == id);
+    if (idx < 0) return;
+    if (isPrimary) {
+      for (var i = 0; i < _contacts.length; i++) {
+        _contacts[i] = _contacts[i].copyWith(isPrimary: false);
+      }
+    }
+    final makePrimary = isPrimary || _contacts.length == 1;
+    _contacts[idx] = _contacts[idx].copyWith(
+      name: name.trim(),
+      relation: relation.trim(),
+      phone: phone.trim(),
+      isPrimary: makePrimary,
+    );
+    notifyListeners();
+
+    unawaited(() async {
+      await api.deleteContactOnBackend(id);
+      final created = await api.addContactOnBackend(
+        name: name,
+        relation: relation,
+        phone: phone,
+        isPrimary: makePrimary,
+      );
+      final newId = created?['id']?.toString();
+      if (newId != null) {
+        final curIdx = _contacts.indexWhere((c) => c.id == id);
+        if (curIdx >= 0) {
+          _contacts[curIdx] = _contacts[curIdx].copyWith(id: newId);
           notifyListeners();
         }
       }

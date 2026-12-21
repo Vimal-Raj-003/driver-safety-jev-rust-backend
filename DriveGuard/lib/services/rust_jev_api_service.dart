@@ -46,6 +46,36 @@ class RustJevApiService {
     activeIncidentId = null;
   }
 
+  Future<Map<String, dynamic>> directPhoneAuth({
+    required String mobileNumber,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/phone/direct'),
+            headers: _headers,
+            body: jsonEncode({
+              'mobile_number': mobileNumber.replaceAll(RegExp(r'\s+'), ''),
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['token'] != null) {
+        _jwtToken = data['token'] as String?;
+        return {'ok': true, ...data};
+      }
+      return {
+        'ok': false,
+        'error': data['error'] ?? 'Unable to register with this mobile number.',
+      };
+    } catch (_) {
+      return {
+        'ok': false,
+        'error': 'Cannot reach server. Check your internet connection.',
+      };
+    }
+  }
+
   Future<Map<String, dynamic>> sendWhatsAppOtp({
     required String mobileNumber,
   }) async {

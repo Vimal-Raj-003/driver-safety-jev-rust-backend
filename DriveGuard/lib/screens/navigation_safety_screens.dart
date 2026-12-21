@@ -1,5 +1,8 @@
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
+import '../services/vision_bridge.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -36,6 +39,33 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   int _selectedWayIdx = 0; // 0 = Fastest Route, 1 = Safest Route
   Offset _pinPos = const Offset(0.62, 0.38);
   final TransformationController _mapTransformCtrl = TransformationController();
+  final MapController _flutterMapCtrl = MapController();
+  bool _isOfflineMapMode = false;
+  int _tileErrorCount = 0;
+
+  void _openGoogleMapsOfflineApp() {
+    final destEncoded = Uri.encodeComponent(_destName);
+    VisionBridge.openExternalUrl(
+      'https://www.google.com/maps/dir/?api=1&destination=$destEncoded&travelmode=driving',
+    );
+  }
+
+  LatLng _destinationLatLng(LatLng origin) {
+    final lower = _destName.toLowerCase();
+    if (lower.contains('airport') || lower.contains('maa')) {
+      return const LatLng(12.9941, 80.1709);
+    }
+    if (lower.contains('anna nagar')) {
+      return const LatLng(13.0850, 80.2101);
+    }
+    if (lower.contains('omr')) {
+      return const LatLng(12.9010, 80.2279);
+    }
+    if (lower.contains('rest') || lower.contains('coffee')) {
+      return LatLng(origin.latitude + 0.018, origin.longitude + 0.014);
+    }
+    return LatLng(origin.latitude + 0.025, origin.longitude + 0.020);
+  }
 
   @override
   void dispose() {
@@ -279,35 +309,156 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Smooth Finger-Gesture Pinch-to-Zoom, Double-Tap Zoom & Drag-to-Pan Map
-                  InteractiveViewer(
-                    transformationController: _mapTransformCtrl,
-                    minScale: 0.85,
-                    maxScale: 4.5,
-                    panEnabled: true,
-                    scaleEnabled: true,
-                    boundaryMargin: const EdgeInsets.all(220),
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onDoubleTap: () => _handleDoubleTapZoom(mapSize),
-                      onTapDown: (d) => _updatePinFromTap(d.localPosition, mapSize),
-                      child: SizedBox(
-                        width: mapSize.width,
-                        height: mapSize.height,
-                        child: CustomPaint(
-                          painter: _NavigationMapPainter(
-                            showTwoWays: _stage == _MapFlowStage.routeSelect,
-                            selectedWayIdx: _selectedWayIdx,
-                            showRoute: _stage == _MapFlowStage.routeSelect ||
-                                _stage == _MapFlowStage.navigating ||
-                                _stage == _MapFlowStage.arrived,
-                            pinNormalized: _pinPos,
-                            showPin: _stage != _MapFlowStage.search,
+                  // Real Google Maps Road Tiles + Live GPS + Automatic Offline Fallback
+                  Builder(
+                    builder: (_) {
+                      final userLatLng = LatLng(
+                        widget.appState.currentLat,
+                        widget.appState.currentLng,
+                      );
+                      final destLatLng = _destinationLatLng(userLatLng);
+                      final showRoute = _stage == _MapFlowStage.routeSelect ||
+                          _stage == _MapFlowStage.navigating ||
+                          _stage == _MapFlowStage.arrived;
+                      return FlutterMap(
+                        mapController: _flutterMapCtrl,
+                        options: MapOptions(
+                          initialCenter: userLatLng,
+                          initialZoom: 15.0,
+                          minZoom: 4.0,
+                          maxZoom: 19.0,
+                          onTap: (_, _) {},
+                        ),
+                        children: [
+                          TileLayer(
+                            urlTemplate:
+                                'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                            subdomains: const ['mt0', 'mt1', 'mt2', 'mt3'],
+                            userAgentPackageName: 'com.vimsenterprise.driveguard',
+                            errorTileCallback: (tile, error, stackTrace) {
+                              _tileErrorCount++;
+                              if (_tileErrorCount >= 3 && !_isOfflineMapMode && mounted) {
+                                setState(() => _isOfflineMapMode = true);
+                              }
+                            },
+                          ),
+                          if (showRoute)
+                            PolylineLayer(
+                              polylines: [
+                                Polyline(
+                                  points: [userLatLng, destLatLng],
+                                  color: _selectedWayIdx == 0
+                                      ? AppColors.primaryBlue
+                                      : AppColors.safeGreen,
+                                  strokeWidth: 6.0,
+                                ),
+                              ],
+                            ),
+                          MarkerLayer(
+                            markers: [
+                              Marker(
+                                point: userLatLng,
+                                width: 34,
+                                height: 34,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryBlue,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 3,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: AppColors.primaryBlue
+                                            .withValues(alpha: 0.45),
+                                        blurRadius: 10,
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Icon(
+                                    Icons.navigation_rounded,
+                                    color: Colors.white,
+                                    size: 16,
+                                  ),
+                                ),
+                              ),
+                              if (_stage != _MapFlowStage.search)
+                                Marker(
+                                  point: destLatLng,
+                                  width: 38,
+                                  height: 38,
+                                  child: const Icon(
+                                    Icons.location_pin,
+                                    color: AppColors.dangerRed,
+                                    size: 38,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  if (_isOfflineMapMode)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      top: 112,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F172A).withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: AppColors.softCardShadow,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.wifi_off_rounded,
+                                color: AppColors.warningAmber,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'No Signal • Offline GPS Active. Open Google Maps Offline for saved maps.',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  backgroundColor: AppColors.primaryBlue,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                onPressed: _openGoogleMapsOfflineApp,
+                                child: const Text(
+                                  'Offline Maps',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                  ),
                   SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
@@ -929,9 +1080,21 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                           ),
                           const SizedBox(height: 10),
                           Tooltip(
-                            message: 'Recenter Map',
+                            message: 'Recenter Live GPS',
                             child: InkWell(
-                              onTap: () => _mapTransformCtrl.value = Matrix4.identity(),
+                              onTap: () {
+                                _flutterMapCtrl.move(
+                                  LatLng(
+                                    widget.appState.currentLat,
+                                    widget.appState.currentLng,
+                                  ),
+                                  15.5,
+                                );
+                                setState(() {
+                                  _isOfflineMapMode = false;
+                                  _tileErrorCount = 0;
+                                });
+                              },
                               borderRadius: BorderRadius.circular(22),
                               child: Container(
                                 width: 42,
@@ -944,6 +1107,28 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                                 child: const Icon(
                                   Icons.my_location_rounded,
                                   color: AppColors.primaryBlue,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Tooltip(
+                            message: 'Open Google Maps (Offline Ready)',
+                            child: InkWell(
+                              onTap: _openGoogleMapsOfflineApp,
+                              borderRadius: BorderRadius.circular(22),
+                              child: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.95),
+                                  shape: BoxShape.circle,
+                                  boxShadow: AppColors.softCardShadow,
+                                ),
+                                child: const Icon(
+                                  Icons.offline_pin_rounded,
+                                  color: AppColors.safeGreen,
                                   size: 20,
                                 ),
                               ),

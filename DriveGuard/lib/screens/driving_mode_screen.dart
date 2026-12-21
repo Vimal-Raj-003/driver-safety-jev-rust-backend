@@ -432,93 +432,86 @@ class _DrivingModeScreenState extends State<DrivingModeScreen>
                 )
               else
                 Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        // Main Live Driver Camera Card + Eye Alertness Badge
-                        DriverFaceMonitorCard(
-                          status: s.monitoringStatus,
-                          height: 262,
-                          showStatusPill: true,
-                          useLiveCamera: true,
-                          isNightMode: s.isNightEnvironment,
-                          customPillText: s.cameraStatusPillText,
+                  child: Column(
+                    children: [
+                      // Tall 3/4 Full-Screen Live Driver Camera Feed (tracks face anywhere in frame)
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (ctx, camConstraints) {
+                            return DriverFaceMonitorCard(
+                              status: s.monitoringStatus,
+                              height: camConstraints.maxHeight,
+                              showStatusPill: true,
+                              useLiveCamera: true,
+                              isNightMode: s.isNightEnvironment,
+                              customPillText: s.cameraStatusPillText,
+                            );
+                          },
                         ),
-                        const SizedBox(height: 20),
+                      ),
+                      const SizedBox(height: 10),
 
-                        // 3 Status Cards matching Image 1 Screen #6: Eye Status | Drowsiness | Head Pose
-                        GlassCard(
-                          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 10),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _MonitorMetricItem(
-                                icon: Icons.visibility_outlined,
-                                title: 'Eye Status',
-                                value: s.eyeStatusLabel,
-                                valueColor: s.monitoringStatus == MonitoringStatus.drowsy
-                                    ? AppColors.warningAmber
-                                    : AppColors.safeGreen,
-                              ),
-                              _MonitorMetricItem(
-                                icon: Icons.coffee_rounded,
-                                title: 'Drowsiness',
-                                value: s.drowsinessStatusLabel,
-                                valueColor: s.monitoringStatus == MonitoringStatus.drowsy
-                                    ? AppColors.dangerRed
-                                    : AppColors.navyMuted,
-                              ),
-                              _MonitorMetricItem(
-                                icon: Icons.accessibility_new_rounded,
-                                title: 'Head Pose',
-                                value: s.headPoseLabel,
-                                valueColor: s.monitoringStatus == MonitoringStatus.distracted
-                                    ? AppColors.distractionOrange
-                                    : AppColors.navyMuted,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-                        // Live ECG Biometric Pulse Waveform matching Image 1 Screen #6
-                        GlassCard(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          child: Column(
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Text(
-                                    'Eye & Gravity Kinematics',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.textSecondary,
-                                    ),
+                      // Compact Bottom Strip: Eye Status | Drowsiness | Head Pose + Live EAR/Gravity
+                      GlassCard(
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                _MonitorMetricItem(
+                                  icon: Icons.visibility_outlined,
+                                  title: 'Eye Status',
+                                  value: s.eyeStatusLabel,
+                                  valueColor: s.monitoringStatus == MonitoringStatus.drowsy
+                                      ? AppColors.warningAmber
+                                      : AppColors.safeGreen,
+                                ),
+                                _MonitorMetricItem(
+                                  icon: Icons.coffee_rounded,
+                                  title: 'Drowsiness',
+                                  value: s.drowsinessStatusLabel,
+                                  valueColor: s.monitoringStatus == MonitoringStatus.drowsy
+                                      ? AppColors.dangerRed
+                                      : AppColors.navyMuted,
+                                ),
+                                _MonitorMetricItem(
+                                  icon: Icons.accessibility_new_rounded,
+                                  title: 'Head Pose',
+                                  value: s.headPoseLabel,
+                                  valueColor: s.monitoringStatus == MonitoringStatus.distracted
+                                      ? AppColors.distractionOrange
+                                      : AppColors.navyMuted,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Eye Alertness • Auto Scenario Shield',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textSecondary,
                                   ),
-                                  Text(
-                                    'EAR: ${s.liveEar.toStringAsFixed(2)} • ${s.liveGForce.toStringAsFixed(2)}G • ${s.isNightEnvironment ? "Night" : "Day"}',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: accent,
-                                    ),
+                                ),
+                                Text(
+                                  'EAR: ${s.liveEar.toStringAsFixed(2)} • ${s.liveGForce.toStringAsFixed(2)}G • ${s.isNightEnvironment ? "Night" : "Day"}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: accent,
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              EcgWaveformBar(color: accent, height: 48),
-                            ],
-                          ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 16),
-
-                        // Interactive Demo Simulation Bar
-                        _buildDemoAlertTriggersBar(s),
-                        const SizedBox(height: 6),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
             ],

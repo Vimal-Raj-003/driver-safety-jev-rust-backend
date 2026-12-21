@@ -405,9 +405,10 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _fieldLabel('Full Name'),
+                                _fieldLabel('Full Name'),
                               TextFormField(
                                 controller: _nameCtrl,
+                                autofillHints: const [AutofillHints.name],
                                 onChanged: (_) => setState(() {}),
                                 decoration: _fieldDecoration(
                                   hint: 'Enter full name',
@@ -421,6 +422,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                               TextFormField(
                                 controller: _mobileCtrl,
                                 keyboardType: TextInputType.phone,
+                                autofillHints: const [AutofillHints.telephoneNumber],
                                 decoration: _fieldDecoration(
                                   hint: '+91 98765 43210',
                                   icon: Icons.phone_outlined,
@@ -434,6 +436,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                               TextFormField(
                                 controller: _emailCtrl,
                                 keyboardType: TextInputType.emailAddress,
+                                autofillHints: const [AutofillHints.email],
                                 decoration: _fieldDecoration(
                                   hint: 'name@example.com',
                                   icon: Icons.email_outlined,
@@ -453,6 +456,7 @@ class _UserDetailsSetupScreenState extends State<UserDetailsSetupScreen> {
                               TextFormField(
                                 controller: _passwordCtrl,
                                 obscureText: _obscurePw,
+                                autofillHints: const [AutofillHints.newPassword],
                                 decoration: _fieldDecoration(
                                   hint: widget.isEditMode
                                       ? 'Leave blank to keep existing password'
@@ -920,12 +924,13 @@ class EmergencyContactSetupScreen extends StatefulWidget {
 }
 
 class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScreen> {
-  void _showAddContactSheet() {
+  void _showAddContactSheet({EmergencyContact? existing}) {
+    final isEdit = existing != null;
     final formKey = GlobalKey<FormState>();
-    final nameCtrl = TextEditingController();
-    final relationCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController(text: '+91 ');
-    bool isPrimary = widget.appState.contacts.isEmpty;
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final relationCtrl = TextEditingController(text: existing?.relation ?? '');
+    final phoneCtrl = TextEditingController(text: existing?.phone ?? '+91 ');
+    bool isPrimary = existing?.isPrimary ?? widget.appState.contacts.isEmpty;
 
     showModalBottomSheet<void>(
       context: context,
@@ -950,9 +955,9 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Add Emergency Contact',
-                      style: TextStyle(
+                    Text(
+                      isEdit ? 'Edit Emergency Contact' : 'Add Emergency Contact',
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: AppColors.navyDark,
@@ -961,6 +966,7 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
                     const SizedBox(height: 14),
                     TextFormField(
                       controller: nameCtrl,
+                      autofillHints: const [AutofillHints.name],
                       decoration: const InputDecoration(
                         labelText: 'Contact Name',
                         prefixIcon: Icon(Icons.person_add_alt_1_rounded),
@@ -982,6 +988,7 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
                     TextFormField(
                       controller: phoneCtrl,
                       keyboardType: TextInputType.phone,
+                      autofillHints: const [AutofillHints.telephoneNumber],
                       decoration: const InputDecoration(
                         labelText: 'Phone Number',
                         prefixIcon: Icon(Icons.phone_outlined),
@@ -1001,15 +1008,25 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
                     ),
                     const SizedBox(height: 10),
                     PrimaryGradientButton(
-                      label: 'Save Emergency Contact',
+                      label: isEdit ? 'Update Emergency Contact' : 'Save Emergency Contact',
                       onPressed: () {
                         if (!formKey.currentState!.validate()) return;
-                        widget.appState.addEmergencyContact(
-                          name: nameCtrl.text,
-                          relation: relationCtrl.text,
-                          phone: phoneCtrl.text,
-                          isPrimary: isPrimary,
-                        );
+                        if (isEdit) {
+                          widget.appState.updateEmergencyContact(
+                            id: existing.id,
+                            name: nameCtrl.text,
+                            relation: relationCtrl.text,
+                            phone: phoneCtrl.text,
+                            isPrimary: isPrimary,
+                          );
+                        } else {
+                          widget.appState.addEmergencyContact(
+                            name: nameCtrl.text,
+                            relation: relationCtrl.text,
+                            phone: phoneCtrl.text,
+                            isPrimary: isPrimary,
+                          );
+                        }
                         Navigator.pop(ctx);
                       },
                     ),
@@ -1021,6 +1038,34 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
         );
       },
     );
+  }
+
+  Future<void> _confirmDeleteContact(EmergencyContact c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Delete Emergency Contact?',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text('Remove ${c.name} (${c.phone}) from your SOS emergency list?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      widget.appState.removeEmergencyContact(c.id);
+    }
   }
 
   @override
@@ -1233,17 +1278,24 @@ class _EmergencyContactSetupScreenState extends State<EmergencyContactSetupScree
                                             color: AppColors.textSecondary,
                                           ),
                                         ),
-                                      if (contacts.length > 1)
-                                        IconButton(
-                                          tooltip: 'Remove',
-                                          onPressed: () =>
-                                              widget.appState.removeEmergencyContact(c.id),
-                                          icon: const Icon(
-                                            Icons.delete_outline_rounded,
-                                            color: AppColors.dangerRed,
-                                            size: 20,
-                                          ),
+                                      IconButton(
+                                        tooltip: 'Edit Contact',
+                                        onPressed: () => _showAddContactSheet(existing: c),
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          color: AppColors.primaryBlue,
+                                          size: 20,
                                         ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Delete Contact',
+                                        onPressed: () => _confirmDeleteContact(c),
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          color: AppColors.dangerRed,
+                                          size: 20,
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 );

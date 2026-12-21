@@ -952,3 +952,80 @@ pub async fn whatsapp_sender_link_page() -> Html<&'static str> {
 </html>"#,
     )
 }
+
+
+/// POST /api/auth/phone/direct — Direct Mobile/WhatsApp Number Registration & Login (No OTP Required)
+pub async fn direct_phone_auth(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<WhatsAppSendOtpRequest>,
+) -> Result<Json<WhatsAppVerifyOtpResponse>, (StatusCode, Json<Value>)> {
+    let normalized_phone = normalize_whatsapp_phone(&req.mobile_number).map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": msg })),
+        )
+    })?;
+
+    let existing_user: Option<User> =
+        sqlx::query_as::<_, User>("SELECT * FROM users WHERE mobile_number = $1")
+            .bind(&normalized_phone)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(internal_db_err)?;
+
+    let (user, is_new_user) = match existing_user {
+        Some(u) => (u, false),
+        None => {
+            let random_secret = format!("direct_phone_{}", Uuid::new_v4());
+            let pw_hash = hash_password(&random_secret).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": e })),
+                )
+            })?;
+            let created: User = sqlx::query_as::<_, User>(
+                r#"
+                INSERT INTO users (id, full_name, mobile_number, password_hash, vehicle_number, blood_group, preferred_emergency_number, email, vehicle_type, vehicle_model, avatar_index, face_registered, profile_completed)
+                VALUES ($1, '', $2, $3, '', '', '112', '', '', '', 0, FALSE, FALSE)
+                RETURNING *
+                "#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(&normalized_phone)
+            .bind(&pw_hash)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(internal_db_err)?;
+            (created, true)
+        }
+    };
+
+    let contacts: Vec<EmergencyContact> = sqlx::query_as::<_, EmergencyContact>(
+        "SELECT * FROM emergency_contacts WHERE user_id = $1 ORDER BY is_primary DESC, created_at DESC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal_db_err)?;
+
+    let token = create_jwt(user.id, &state.config.jwt_secret).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e })),
+        )
+    })?;
+
+    let needs_profile_setup = user.full_name.trim().is_empty()
+        || user.vehicle_number.trim().is_empty()
+        || contacts.is_empty();
+    let offline_bundle = build_offline_bundle(&user, &contacts);
+
+    Ok(Json(WhatsAppVerifyOtpResponse {
+        token,
+        user,
+        emergency_contacts: contacts,
+        offline_ready_profile: offline_bundle,
+        is_new_user,
+        needs_profile_setup,
+    }))
+}

@@ -562,11 +562,33 @@ class _AuthScreenState extends State<AuthScreen> {
       _isLoading = true;
       _statusError = null;
     });
-    final res = _useEmail
-        ? await widget.appState.requestEmailOtp(email: _formattedContact)
-        : await widget.appState.requestWhatsAppOtp(
-            mobileNumber: _formattedContact,
-          );
+
+    // Direct Mobile / WhatsApp Registration (NO OTP Required)
+    if (!_useEmail) {
+      final res = await widget.appState.directPhoneRegisterOrLogin(
+        mobileNumber: _formattedContact,
+      );
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      if (!res.ok) {
+        setState(() => _statusError = res.message);
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF065F46),
+          content: Text(res.message),
+        ),
+      );
+      if (res.needsProfileSetup) {
+        widget.onStartSetupWizard();
+      } else {
+        widget.onLoginSuccess();
+      }
+      return;
+    }
+
+    final res = await widget.appState.requestEmailOtp(email: _formattedContact);
     if (!mounted) return;
     if (res.sent) {
       setState(() {
@@ -678,7 +700,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           Text(
                             _isPasswordLoginMode
                                 ? 'Welcome Back!'
-                                : (_useEmail ? 'Email OTP Login' : 'WhatsApp OTP Login'),
+                                : (_useEmail ? 'Email OTP Login' : 'Phone Registration'),
                             style: const TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.w800,
@@ -690,7 +712,9 @@ class _AuthScreenState extends State<AuthScreen> {
                           Text(
                             _isPasswordLoginMode
                                 ? 'Sign in with your registered Email / Mobile & Password'
-                                : 'New or returning user? Verify 4-digit OTP to continue',
+                                : (_useEmail
+                                    ? 'Verify 4-digit Email OTP to continue'
+                                    : 'Enter your mobile number to register directly — no OTP needed'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 13.5,
@@ -753,7 +777,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       ),
                                       child: Center(
                                         child: Text(
-                                          'OTP / Sign Up',
+                                          'Phone Sign Up',
                                           style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: !_isPasswordLoginMode ? FontWeight.w800 : FontWeight.w600,
@@ -1069,7 +1093,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                             : 'Verify WhatsApp OTP')
                                         : (_useEmail
                                             ? 'Send Email OTP'
-                                            : 'Send WhatsApp OTP')),
+                                            : 'Register / Continue')),
                                 isLoading: _isLoading,
                                 onPressed: _isPasswordLoginMode
                                     ? _submitPasswordLogin
@@ -1086,7 +1110,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             children: [
                               Text(
                                 _isPasswordLoginMode
-                                    ? 'First time or prefer OTP? '
+                                    ? 'New here? '
                                     : 'Already set a password? ',
                                 style: const TextStyle(
                                   fontSize: 13,
@@ -1100,7 +1124,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 }),
                                 child: Text(
                                   _isPasswordLoginMode
-                                      ? 'Sign Up / Login via OTP'
+                                      ? 'Register with Mobile Number'
                                       : 'Sign In with Password',
                                   style: const TextStyle(
                                     fontSize: 13,

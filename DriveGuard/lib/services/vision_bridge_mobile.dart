@@ -46,6 +46,8 @@ class VisionBridge {
   static int _vehicleSpeedKmh = 0;
   static double _gravityRollDeg = 0.0;
   static double _liveGForce = 1.0;
+  static int _deviceOrientationDeg = 0; // 0, 90, 180, 270 auto-tracked from gravity
+  static int _rotationSweepIdx = 0;
   static DateTime? _eyesClosedSince;
   static DateTime? _lastBlinkAt;
   static DateTime? _headTurnedBackSince;
@@ -164,9 +166,10 @@ class VisionBridge {
     _faceDetector ??= FaceDetector(
       options: FaceDetectorOptions(
         enableClassification: true,
+        enableLandmarks: true,
         enableTracking: true,
-        performanceMode: FaceDetectorMode.fast,
-        minFaceSize: 0.15,
+        performanceMode: FaceDetectorMode.accurate,
+        minFaceSize: 0.08,
       ),
     );
     return _faceDetector!;
@@ -279,6 +282,13 @@ class VisionBridge {
       _liveGForce = gMag;
       _gravityRollDeg = math.atan2(ev.x, ev.y) * 180.0 / math.pi;
 
+      // Auto-detect phone mounting orientation (Portrait / Landscape-Left / Landscape-Right / Inverted)
+      if (ev.x.abs() > ev.y.abs() * 1.35) {
+        _deviceOrientationDeg = ev.x > 0 ? 270 : 90;
+      } else {
+        _deviceOrientationDeg = ev.y < -3.5 ? 180 : 0;
+      }
+
       // Severe crash impact (> 2.8G) triggers immediate SOS
       if (_isDriving && !_isPaused && gMag >= 2.8) {
         _emit({
@@ -332,9 +342,30 @@ class VisionBridge {
     _processingFrame = true;
 
     try {
-      final inputImage = _toInputImage(image);
+      final cam = _frontCamera;
+      final baseRot = cam != null
+          ? (cam.sensorOrientation - _deviceOrientationDeg + 360) % 360
+          : 270;
+      final inputImage = _toInputImage(image, overrideRotationDeg: baseRot);
       if (inputImage == null) return;
-      final faces = await _ensureFaceDetector().processImage(inputImage);
+      var faces = await _ensureFaceDetector().processImage(inputImage);
+
+      // If phone is placed at an unusual angle and primary rotation misses face,
+      // auto-sweep alternate 90-degree rotations to find the driver's face anywhere!
+      if (faces.isEmpty) {
+        const sweepAngles = [270, 0, 90, 180];
+        final altDeg = sweepAngles[_rotationSweepIdx % sweepAngles.length];
+        _rotationSweepIdx++;
+        if (altDeg != baseRot) {
+          final altImg = _toInputImage(image, overrideRotationDeg: altDeg);
+          if (altImg != null) {
+            final altFaces = await _ensureFaceDetector().processImage(altImg);
+            if (altFaces.isNotEmpty) {
+              faces = altFaces;
+            }
+          }
+        }
+      }
       _processDetectedFaces(faces, now);
     } catch (_) {
       // Ignore transient frame conversion issues
@@ -343,11 +374,11 @@ class VisionBridge {
     }
   }
 
-  static InputImage? _toInputImage(CameraImage image) {
+  static InputImage? _toInputImage(CameraImage image, {int? overrideRotationDeg}) {
     final cam = _frontCamera;
     if (cam == null) return null;
-    final rotation =
-        InputImageRotationValue.fromRawValue(cam.sensorOrientation);
+    final rotDeg = overrideRotationDeg ?? cam.sensorOrientation;
+    final rotation = InputImageRotationValue.fromRawValue(rotDeg);
     if (rotation == null) return null;
     final format = InputImageFormatValue.fromRawValue(image.format.raw);
     if (format == null) return null;

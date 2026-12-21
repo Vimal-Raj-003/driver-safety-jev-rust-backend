@@ -22,9 +22,9 @@ class DriveSafeState extends ChangeNotifier {
     _startLiveRemoteConfigSync();
   }
 
-  static const String clientAppVersion = '1.0.4';
-  // Pre-production testing flag: set to false right before final Google Play Store .aab upload
-  static const bool kEnablePreProdInAppUpdater = true;
+  static const String clientAppVersion = '1.0.5';
+  // Disabled for Google Play Store Production Compliance (.aab)
+  static const bool kEnablePreProdInAppUpdater = false;
 
   // Server-Driven UI & OTA Auto-Update State (Amazon / Flipkart / Instagram style)
   int _remoteConfigVersion = 0;
@@ -38,7 +38,7 @@ class DriveSafeState extends ChangeNotifier {
   int _remoteNightSpeedLimitKmh = 80;
   bool _otaSoftUpdateAvailable = false;
   bool _otaForceUpdateRequired = false;
-  String _otaLatestVersion = '1.0.4';
+  String _otaLatestVersion = '1.0.5';
   String _otaApkDownloadUrl =
       'https://driveguard.vimsenterprise.com/downloads/DriveGuard-release.apk';
   String _otaReleaseNotes = '';
@@ -298,6 +298,18 @@ class DriveSafeState extends ChangeNotifier {
     _ambientLux = _isNightEnvironment ? 14.0 : 120.0;
   }
 
+  double _haversineKm(double lat1, double lon1, double lat2, double lon2) {
+    const r = 6371.0;
+    final dLat = (lat2 - lat1) * pi / 180.0;
+    final dLon = (lon2 - lon1) * pi / 180.0;
+    final a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(lat1 * pi / 180.0) *
+            cos(lat2 * pi / 180.0) *
+            sin(dLon / 2) *
+            sin(dLon / 2);
+    return r * 2 * atan2(sqrt(a), sqrt(1 - a));
+  }
+
   String _nowTimeLabel() {
     final dt = DateTime.now();
     final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
@@ -320,8 +332,17 @@ class DriveSafeState extends ChangeNotifier {
         _locationPermissionGranted = granted;
         if (granted) {
           _locationConfirmedForDrive = true;
-          _currentLat = (ev['lat'] as num?)?.toDouble() ?? _currentLat;
-          _currentLng = (ev['lng'] as num?)?.toDouble() ?? _currentLng;
+          final nextLat = (ev['lat'] as num?)?.toDouble() ?? _currentLat;
+          final nextLng = (ev['lng'] as num?)?.toDouble() ?? _currentLng;
+          // Exact Haversine real GPS distance accumulation while driving (filters <8m jitter)
+          if (_isDriving && !_isDrivingPaused && _hasLiveGpsSpeed) {
+            final dKm = _haversineKm(_currentLat, _currentLng, nextLat, nextLng);
+            if (dKm >= 0.008 && dKm <= 0.5) {
+              _activeDistanceKm = double.parse((_activeDistanceKm + dKm).toStringAsFixed(2));
+            }
+          }
+          _currentLat = nextLat;
+          _currentLng = nextLng;
           final spd = (ev['speedKmh'] as num?)?.toInt() ?? -1;
           if (spd >= 0) {
             _hasLiveGpsSpeed = true;

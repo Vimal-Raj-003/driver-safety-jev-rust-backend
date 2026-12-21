@@ -172,7 +172,7 @@ class ProfileTabScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           GlassCard(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             child: Column(
               children: [
                 _InfoRow(
@@ -180,50 +180,75 @@ class ProfileTabScreen extends StatelessWidget {
                   label: 'Mobile Number',
                   value: p.mobile,
                 ),
-                const Divider(height: 18),
+                const Divider(height: 24),
                 _InfoRow(
                   icon: Icons.electric_car_rounded,
                   label: 'Vehicle Model',
-                  value: '${p.vehicleModel} (${p.vehicleType})',
+                  value: p.vehicleType.trim().isNotEmpty
+                      ? '${p.vehicleModel} (${p.vehicleType})'
+                      : p.vehicleModel,
                 ),
-                const Divider(height: 18),
+                const Divider(height: 24),
                 _InfoRow(
                   icon: Icons.confirmation_number_outlined,
                   label: 'Registration No.',
                   value: p.vehicleNumber,
                 ),
-                const Divider(height: 18),
+                const Divider(height: 24),
                 InkWell(
                   onTap: onManageContacts,
-                  child: Row(
-                    children: [
-                      const Icon(Icons.contact_phone_rounded,
-                          size: 20, color: AppColors.safeGreen),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.contact_phone_rounded,
+                            size: 20, color: AppColors.safeGreen),
+                        const SizedBox(width: 12),
+                        const Text(
                           'Emergency Contact',
                           style: TextStyle(
                               fontSize: 13, color: AppColors.textSecondary),
                         ),
-                      ),
-                      Flexible(
-                        child: Text(
-                          contacts.isNotEmpty
-                              ? '${contacts.first.name} • ${contacts.first.phone}'
-                              : 'Tap to Add',
-                          textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navyDark,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                contacts.isNotEmpty
+                                    ? contacts.first.name
+                                    : 'Tap to Add',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navyDark,
+                                ),
+                              ),
+                              if (contacts.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  contacts.first.phone,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      const Icon(Icons.edit_outlined,
-                          size: 16, color: AppColors.primaryBlue),
-                    ],
+                        const SizedBox(width: 8),
+                        const Icon(Icons.edit_outlined,
+                            size: 17, color: AppColors.primaryBlue),
+                      ],
+                    ),
                   ),
                 ),
               ],

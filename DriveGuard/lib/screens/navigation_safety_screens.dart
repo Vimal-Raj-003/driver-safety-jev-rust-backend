@@ -841,55 +841,7 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
                               const SizedBox(height: 16),
                             ],
 
-                            // Stage-specific Bottom Sheet Card
-                            if (_stage == _MapFlowStage.search)
-                              GlassCard(
-                                padding: const EdgeInsets.all(16),
-                                borderRadius: 24,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Text(
-                                      'Quick Destinations',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.navyDark,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: _presets.take(4).map((p) {
-                                        return ActionChip(
-                                          avatar: const Icon(
-                                            Icons.place_rounded,
-                                            size: 16,
-                                            color: AppColors.primaryBlue,
-                                          ),
-                                          label: Text(
-                                            p.name,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          onPressed: () => _selectDestination(
-                                            name: p.name,
-                                            km: p.km,
-                                            min: p.min,
-                                            turn: p.turn,
-                                            dist: p.dist,
-                                          ),
-                                        );
-                                      }).toList(),
-                                    ),
-                                  ],
-                                ),
-                              ),
-
+                            // Stage-specific Bottom Sheet Card (Full clean Google Map when searching)
                             if (_stage == _MapFlowStage.pinConfirm)
                               GlassCard(
                                 padding: const EdgeInsets.all(18),

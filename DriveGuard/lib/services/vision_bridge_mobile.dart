@@ -349,8 +349,8 @@ class VisionBridge {
   static Future<void> _onCameraImage(CameraImage image) async {
     if (_isPaused || _processingFrame) return;
     final now = DateTime.now();
-    // Throttle to ~7 FPS (140 ms) to keep battery consumption ultra-low (<4%/hr)
-    if (now.difference(_lastFrameAt).inMilliseconds < 140) return;
+    // Sample at ~11 FPS (90 ms) for crisp 1-second eye-closure detection
+    if (now.difference(_lastFrameAt).inMilliseconds < 90) return;
     _lastFrameAt = now;
     _processingFrame = true;
 
@@ -490,8 +490,8 @@ class VisionBridge {
       effectiveOpen = math.max(leftOpen, rightOpen);
       personalBaseline = math.max(_baselineLeftOpen, _baselineRightOpen);
     }
-    final sleepOpenCutoff = (personalBaseline * 0.42).clamp(0.16, 0.34);
-    final awakeResetCutoff = (personalBaseline * 0.65).clamp(0.35, 0.58);
+    final sleepOpenCutoff = (personalBaseline * 0.48).clamp(0.22, 0.40);
+    final awakeResetCutoff = (personalBaseline * 0.65).clamp(0.38, 0.60);
     final earApprox = (effectiveOpen * 0.34).clamp(0.04, 0.38);
 
     final yaw = driver.headEulerAngleY ?? 0.0;
@@ -539,16 +539,18 @@ class VisionBridge {
     _lastBlinkAt ??= now;
     final noBlinkSec = now.difference(_lastBlinkAt!).inMilliseconds / 1000.0;
 
-    final sleepThreshold = isNight ? 0.85 : 1.0;
+    final sleepThreshold = isNight ? 0.85 : 0.95;
     if (_isDriving && !isTurnedBack) {
-      if (eyeClosedSec >= sleepThreshold && !_alarmActive) {
-        _alarmActive = true;
+      if (eyeClosedSec >= sleepThreshold) {
         _speakAlarm('Be Alert! Eyes closed! Wake up now!');
-        _emit({
-          'type': 'drowsy',
-          'eyeClosedSec': double.parse(eyeClosedSec.toStringAsFixed(2)),
-          'ear': double.parse(earApprox.toStringAsFixed(3)),
-        });
+        if (!_alarmActive) {
+          _alarmActive = true;
+          _emit({
+            'type': 'drowsy',
+            'eyeClosedSec': double.parse(eyeClosedSec.toStringAsFixed(2)),
+            'ear': double.parse(earApprox.toStringAsFixed(3)),
+          });
+        }
       } else if (noBlinkSec >= 120.0 && !_alarmActive) {
         _alarmActive = true;
         _speakAlarm('Be Alert! Please blink and respond immediately!');
@@ -592,8 +594,9 @@ class VisionBridge {
   static void _speakAlarm(String text) {
     if (!_audioEnabled) return;
     final now = DateTime.now();
-    if (now.difference(_lastAlarmSpokenAt).inSeconds < 3) return;
+    if (now.difference(_lastAlarmSpokenAt).inMilliseconds < 1400) return;
     _lastAlarmSpokenAt = now;
+    SystemSound.play(SystemSoundType.alert);
     HapticFeedback.heavyImpact();
     unawaited(_tts.speak(text));
   }

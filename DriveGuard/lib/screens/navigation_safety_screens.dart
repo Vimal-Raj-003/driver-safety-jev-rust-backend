@@ -42,6 +42,23 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   final MapController _flutterMapCtrl = MapController();
   bool _isOfflineMapMode = false;
   int _tileErrorCount = 0;
+  double _lastFollowedLat = 0.0;
+  double _lastFollowedLng = 0.0;
+
+  void _onLiveGpsUpdate() {
+    if (!mounted) return;
+    final lat = widget.appState.currentLat;
+    final lng = widget.appState.currentLng;
+    final moved = (lat - _lastFollowedLat).abs() > 0.00015 ||
+        (lng - _lastFollowedLng).abs() > 0.00015;
+    if (moved && widget.appState.locationPermissionGranted) {
+      _lastFollowedLat = lat;
+      _lastFollowedLng = lng;
+      try {
+        _flutterMapCtrl.move(LatLng(lat, lng), 16.0);
+      } catch (_) {}
+    }
+  }
 
   void _openGoogleMapsOfflineApp() {
     final destEncoded = Uri.encodeComponent(_destName);
@@ -69,6 +86,7 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
 
   @override
   void dispose() {
+    widget.appState.removeListener(_onLiveGpsUpdate);
     _mapTransformCtrl.dispose();
     super.dispose();
   }
@@ -96,6 +114,8 @@ class _NavigationRouteScreenState extends State<NavigationRouteScreen> {
   @override
   void initState() {
     super.initState();
+    widget.appState.addListener(_onLiveGpsUpdate);
+    VisionBridge.requestLocationAccess();
     if (widget.appState.isMiniMapVisible) {
       _destName = widget.appState.activeNavDestination;
       _turnInstruction = widget.appState.activeNavTurn;

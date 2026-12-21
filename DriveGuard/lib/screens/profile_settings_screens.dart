@@ -6,6 +6,7 @@ import '../widgets/common_widgets.dart';
 /// 14 - Profile Screen
 class ProfileTabScreen extends StatelessWidget {
   final DriveSafeState appState;
+  final VoidCallback? onBack;
   final VoidCallback onEditProfile;
   final VoidCallback onRecalibrateFace;
   final VoidCallback onManageContacts;
@@ -14,6 +15,7 @@ class ProfileTabScreen extends StatelessWidget {
   const ProfileTabScreen({
     super.key,
     required this.appState,
+    this.onBack,
     required this.onEditProfile,
     required this.onRecalibrateFace,
     required this.onManageContacts,
@@ -31,27 +33,20 @@ class ProfileTabScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Driver Profile',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.navyDark,
+              if (onBack != null)
+                IconButton(
+                  onPressed: onBack,
+                  icon: const Icon(Icons.arrow_back_rounded, color: AppColors.navyDark),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Settings',
-                onPressed: onOpenSettings,
-                icon: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: AppColors.softCardShadow,
+              const Expanded(
+                child: Text(
+                  'Driver Profile',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyDark,
                   ),
-                  child: const Icon(Icons.settings_rounded, size: 20, color: AppColors.navyDark),
                 ),
               ),
             ],
@@ -119,7 +114,7 @@ class ProfileTabScreen extends StatelessWidget {
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              p.faceRegistered ? 'Face ID Registered' : 'Face ID Pending',
+                              p.faceRegistered ? 'Verified & Saved' : 'Profile Saved',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -197,125 +192,40 @@ class ProfileTabScreen extends StatelessWidget {
                   label: 'Registration No.',
                   value: p.vehicleNumber,
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Quick Profile Management Actions
-          const Text(
-            'Safety Calibration & Contacts',
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.navyDark,
-            ),
-          ),
-          const SizedBox(height: 8),
-          GlassCard(
-            onTap: onRecalibrateFace,
-            padding: const EdgeInsets.all(15),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE0F2FE),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(
-                    Icons.face_retouching_natural_rounded,
-                    color: AppColors.primaryBlue,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                const Divider(height: 18),
+                InkWell(
+                  onTap: onManageContacts,
+                  child: Row(
                     children: [
-                      const Text(
-                        'Face Registration & Eye Baseline',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                      const Icon(Icons.contact_phone_rounded,
+                          size: 20, color: AppColors.safeGreen),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'Emergency Contact',
+                          style: TextStyle(
+                              fontSize: 13, color: AppColors.textSecondary),
+                        ),
                       ),
-                      Text(
-                        p.faceRegisteredAt,
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      Flexible(
+                        child: Text(
+                          contacts.isNotEmpty
+                              ? '${contacts.first.name} • ${contacts.first.phone}'
+                              : 'Tap to Add',
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navyDark,
+                          ),
+                        ),
                       ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.edit_outlined,
+                          size: 16, color: AppColors.primaryBlue),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          GlassCard(
-            onTap: onManageContacts,
-            padding: const EdgeInsets.all(15),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: AppColors.safeGreenSoft,
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(Icons.contact_phone_rounded, color: AppColors.safeGreen),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Emergency SOS Contacts',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                      ),
-                      Text(
-                        '${contacts.length} contacts configured for instant alerts',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          GlassCard(
-            onTap: onOpenSettings,
-            padding: const EdgeInsets.all(15),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(Icons.tune_rounded, color: AppColors.navyMuted),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Permissions, Notifications & Logout',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                      ),
-                      Text(
-                        'Camera, GPS location, alerts & account settings',
-                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
               ],
             ),
           ),

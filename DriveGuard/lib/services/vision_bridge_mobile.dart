@@ -48,6 +48,12 @@ class VisionBridge {
   static double _liveGForce = 1.0;
   static int _deviceOrientationDeg = 0; // 0, 90, 180, 270 auto-tracked from gravity
   static int _rotationSweepIdx = 0;
+  // Personalized & Inclusive Per-Eye Baseline (supports single-eye / differently-abled drivers)
+  static double _baselineLeftOpen = 0.80;
+  static double _baselineRightOpen = 0.80;
+  static String _activeEyeMode = 'both'; // 'both' | 'left_only' | 'right_only'
+  static final List<double> _calibLeftSamples = <double>[];
+  static final List<double> _calibRightSamples = <double>[];
   static DateTime? _eyesClosedSince;
   static DateTime? _lastBlinkAt;
   static DateTime? _headTurnedBackSince;
@@ -65,6 +71,11 @@ class VisionBridge {
           _memCache[k] = v;
         }
       }
+      _activeEyeMode = _memCache['dg_eye_mode'] ?? 'both';
+      _baselineLeftOpen =
+          double.tryParse(_memCache['dg_eye_base_l'] ?? '') ?? 0.80;
+      _baselineRightOpen =
+          double.tryParse(_memCache['dg_eye_base_r'] ?? '') ?? 0.80;
     } catch (_) {}
   }
 
@@ -181,6 +192,8 @@ class VisionBridge {
 
   static Future<bool> startFaceCalibration() async {
     _isCalibrating = true;
+    _calibLeftSamples.clear();
+    _calibRightSamples.clear();
     final ok = await _ensureFrontCameraReady();
     if (!ok) return false;
     await _startImageStreamIfNeeded();
@@ -439,9 +452,47 @@ class VisionBridge {
 
     final leftOpen = driver.leftEyeOpenProbability ?? 0.85;
     final rightOpen = driver.rightEyeOpenProbability ?? 0.85;
-    final maxEyeOpen = math.max(leftOpen, rightOpen);
-    final avgEyeOpen = (leftOpen + rightOpen) / 2.0;
-    final earApprox = (avgEyeOpen * 0.34).clamp(0.04, 0.38);
+
+    // Personalized Inclusive Per-Eye Calibration (handles single-eye / asymmetric / differently-abled drivers!)
+    if (_isCalibrating && _calibLeftSamples.length < 18) {
+      _calibLeftSamples.add(leftOpen);
+      _calibRightSamples.add(rightOpen);
+      if (_calibLeftSamples.length >= 12) {
+        final avgL =
+            _calibLeftSamples.reduce((a, b) => a + b) / _calibLeftSamples.length;
+        final avgR =
+            _calibRightSamples.reduce((a, b) => a + b) / _calibRightSamples.length;
+        _baselineLeftOpen = avgL.clamp(0.15, 0.98);
+        _baselineRightOpen = avgR.clamp(0.15, 0.98);
+        if (avgL < 0.35 && avgR >= 0.48) {
+          _activeEyeMode = 'right_only';
+        } else if (avgR < 0.35 && avgL >= 0.48) {
+          _activeEyeMode = 'left_only';
+        } else {
+          _activeEyeMode = 'both';
+        }
+        saveLocalValue('eye_mode', _activeEyeMode);
+        saveLocalValue('eye_base_l', _baselineLeftOpen.toStringAsFixed(2));
+        saveLocalValue('eye_base_r', _baselineRightOpen.toStringAsFixed(2));
+      }
+    }
+
+    // Compute effective eye-openness relative to THIS person's calibrated baseline
+    final double effectiveOpen;
+    final double personalBaseline;
+    if (_activeEyeMode == 'left_only') {
+      effectiveOpen = leftOpen;
+      personalBaseline = _baselineLeftOpen;
+    } else if (_activeEyeMode == 'right_only') {
+      effectiveOpen = rightOpen;
+      personalBaseline = _baselineRightOpen;
+    } else {
+      effectiveOpen = math.max(leftOpen, rightOpen);
+      personalBaseline = math.max(_baselineLeftOpen, _baselineRightOpen);
+    }
+    final sleepOpenCutoff = (personalBaseline * 0.42).clamp(0.16, 0.34);
+    final awakeResetCutoff = (personalBaseline * 0.65).clamp(0.35, 0.58);
+    final earApprox = (effectiveOpen * 0.34).clamp(0.04, 0.38);
 
     final yaw = driver.headEulerAngleY ?? 0.0;
     final pitch = driver.headEulerAngleX ?? 0.0;
@@ -468,16 +519,15 @@ class VisionBridge {
       _distractionActive = false;
     }
 
-    // 2. Eye-closure & 1-second sleep rule (Night stricter: 0.85s, Day: 1.0s)
-    // Uses maxEyeOpen so single-eye glare or slight angle never causes false alarm
-    final eyesClosed = !isTurnedBack && maxEyeOpen < 0.28;
+    // 2. Eye-closure & 1-second sleep rule personalized to THIS driver's baseline
+    final eyesClosed = !isTurnedBack && effectiveOpen < sleepOpenCutoff;
     double eyeClosedSec = 0.0;
     if (eyesClosed) {
       _eyesClosedSince ??= now;
       eyeClosedSec = now.difference(_eyesClosedSince!).inMilliseconds / 1000.0;
       _lastBlinkAt = now;
     } else {
-      if (_alarmActive && maxEyeOpen > 0.55) {
+      if (_alarmActive && effectiveOpen > awakeResetCutoff) {
         _alarmActive = false;
         unawaited(_tts.stop());
         _emit({'type': 'awake_recovered'});

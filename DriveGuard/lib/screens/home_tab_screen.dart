@@ -15,6 +15,7 @@ class HomeTabScreen extends StatelessWidget {
   final VoidCallback onTriggerEmergencySos;
   final VoidCallback onOpenTrips;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onOpenProfile;
   final ValueChanged<TripRecord> onOpenTripDetails;
 
   const HomeTabScreen({
@@ -27,6 +28,7 @@ class HomeTabScreen extends StatelessWidget {
     required this.onTriggerEmergencySos,
     required this.onOpenTrips,
     required this.onOpenSettings,
+    this.onOpenProfile,
     required this.onOpenTripDetails,
   });
 
@@ -164,28 +166,34 @@ class HomeTabScreen extends StatelessWidget {
     final camReady = appState.cameraPermissionGranted && profile.faceRegistered;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 20, 18, 24),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Header: Avatar + Hello, Ranjith + Bell & SOS
+          // Top Header: Tappable Avatar -> Driver Profile + Greeting + Bell & SOS
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(2.2),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.primaryBlue, width: 2),
-                ),
-                child: CircleAvatar(
-                  radius: 21,
-                  backgroundColor: AppColors.primaryBlue,
-                  child: Text(
-                    profile.avatarInitial,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 18,
+              GestureDetector(
+                onTap: onOpenProfile,
+                child: Tooltip(
+                  message: 'Open Driver Profile',
+                  child: Container(
+                    padding: const EdgeInsets.all(2.2),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.primaryBlue, width: 2),
+                    ),
+                    child: CircleAvatar(
+                      radius: 21,
+                      backgroundColor: AppColors.primaryBlue,
+                      child: Text(
+                        profile.avatarInitial,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -369,7 +377,7 @@ class HomeTabScreen extends StatelessWidget {
               border: Border.all(color: Colors.white, width: 2),
             ),
             child: CarHeroBanner(
-              height: 158,
+              height: 138,
               borderRadius: BorderRadius.circular(22),
               overlay: Stack(
                 children: [
@@ -545,45 +553,9 @@ class HomeTabScreen extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // 3 Unique Feature Tiles: Face ID Verify | Emergency Contacts | App Settings
-          Row(
-            children: [
-              Expanded(
-                child: _QuickFeatureTile(
-                  icon: Icons.face_retouching_natural_rounded,
-                  iconColor: AppColors.safeGreen,
-                  bgTint: AppColors.safeGreenSoft,
-                  label: 'Face ID\nVerify',
-                  onTap: onOpenFaceSetup,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _QuickFeatureTile(
-                  icon: Icons.contact_phone_rounded,
-                  iconColor: AppColors.primaryBlue,
-                  bgTint: const Color(0xFFE0F2FE),
-                  label: 'Emergency\nContacts',
-                  onTap: onOpenEmergencyContacts,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _QuickFeatureTile(
-                  icon: Icons.settings_rounded,
-                  iconColor: const Color(0xFF0D9488),
-                  bgTint: const Color(0xFFCCFBF1),
-                  label: 'App\nSettings',
-                  onTap: onOpenSettings,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-
-          // Today's Driving Summary (PDF Section 2.4)
+          // Today's Driving Summary (Moved directly under Map card for Zero-Scroll Single Page!)
           Row(
             children: [
               const Expanded(

@@ -368,21 +368,40 @@ class HomeShellScreenState extends State<HomeShellScreen> {
     );
   }
 
-  void openSettings() {
+  void openProfile() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (ctx) => SettingsScreen(
-          appState: widget.appState,
-          onBack: () => Navigator.pop(ctx),
-          onLogout: () {
-            _activeAlertRoute = null;
-            Navigator.of(context).popUntil((route) => route.isFirst);
-            widget.appState.logout();
-            widget.onLoggedOut();
-          },
+        builder: (ctx) => Scaffold(
+          body: Container(
+            width: double.infinity,
+            height: double.infinity,
+            decoration: const BoxDecoration(
+              gradient: AppColors.pageBackgroundGradient,
+            ),
+            child: SafeArea(
+              child: ListenableBuilder(
+                listenable: widget.appState,
+                builder: (_, _) => ProfileTabScreen(
+                  appState: widget.appState,
+                  onBack: () => Navigator.pop(ctx),
+                  onEditProfile: openEditProfile,
+                  onRecalibrateFace: openFaceRegistration,
+                  onManageContacts: openEmergencyContacts,
+                  onOpenSettings: () {
+                    Navigator.pop(ctx);
+                    setState(() => _currentTab = 3);
+                  },
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
+  }
+
+  void openSettings() {
+    setState(() => _currentTab = 3);
   }
 
   @override
@@ -393,13 +412,32 @@ class HomeShellScreenState extends State<HomeShellScreen> {
         final pages = [
           HomeTabScreen(
             appState: widget.appState,
-            onOpenDrivingDashboard: () => openDrivingMode(initialTabIndex: 0),
+            onOpenDrivingDashboard: () {
+              if (!widget.appState.profile.faceRegistered) {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (ctx) => FaceRegistrationScreen(
+                      appState: widget.appState,
+                      isStandalone: true,
+                      onBack: () => Navigator.pop(ctx),
+                      onNext: () {
+                        Navigator.pop(ctx);
+                        openDrivingMode(initialTabIndex: 0);
+                      },
+                    ),
+                  ),
+                );
+              } else {
+                openDrivingMode(initialTabIndex: 0);
+              }
+            },
             onOpenNavigation: openNavigationRoute,
             onOpenFaceSetup: openFaceRegistration,
             onOpenEmergencyContacts: openEmergencyContacts,
             onTriggerEmergencySos: () => openAccidentSos(),
             onOpenTrips: () => setState(() => _currentTab = 1),
-            onOpenSettings: openSettings,
+            onOpenSettings: () => setState(() => _currentTab = 3),
+            onOpenProfile: openProfile,
             onOpenTripDetails: openTripDetails,
           ),
           TripHistoryTabScreen(
@@ -413,14 +451,17 @@ class HomeShellScreenState extends State<HomeShellScreen> {
             onTriggerSos: () => openAccidentSos(),
             onTriggerDrowsinessDemo: openDrowsinessAlert,
             onTriggerDistractionDemo: openDistractionAlert,
-            onOpenSettings: openSettings,
+            onOpenSettings: () => setState(() => _currentTab = 3),
           ),
-          ProfileTabScreen(
+          SettingsScreen(
             appState: widget.appState,
-            onEditProfile: openEditProfile,
-            onRecalibrateFace: openFaceRegistration,
-            onManageContacts: openEmergencyContacts,
-            onOpenSettings: openSettings,
+            onBack: null,
+            onLogout: () {
+              _activeAlertRoute = null;
+              Navigator.of(context).popUntil((route) => route.isFirst);
+              widget.appState.logout();
+              widget.onLoggedOut();
+            },
           ),
         ];
 
@@ -435,7 +476,8 @@ class HomeShellScreenState extends State<HomeShellScreen> {
               bottom: false,
               child: Column(
                 children: [
-                  if (widget.appState.otaSoftUpdateAvailable)
+                  if (DriveSafeState.kEnablePreProdInAppUpdater &&
+                      widget.appState.otaSoftUpdateAvailable)
                     _LiveOtaUpdateBanner(appState: widget.appState),
                   if (widget.appState.shouldShowRemoteBanner)
                     _ServerDrivenLiveBanner(appState: widget.appState),
@@ -495,8 +537,8 @@ class HomeShellScreenState extends State<HomeShellScreen> {
                     ),
                     Expanded(
                       child: _BottomNavItem(
-                        icon: Icons.person_rounded,
-                        label: 'Profile',
+                        icon: Icons.settings_rounded,
+                        label: 'Settings',
                         selected: _currentTab == 3,
                         onTap: () => setState(() => _currentTab = 3),
                       ),

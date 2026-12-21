@@ -6,8 +6,9 @@ import 'services/vision_bridge.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await VisionBridge.initStorage();
   runApp(const DriveSafeRootApp());
 }
 

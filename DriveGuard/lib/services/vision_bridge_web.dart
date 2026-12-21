@@ -61,6 +61,8 @@ class VisionBridge {
 
   static bool get isLiveCameraSupported => _dgVision != null;
 
+  static Future<void> initStorage() async {}
+
   static void initialize(VisionEventHandler onEvent) {
     if (!_factoryRegistered) {
       _factoryRegistered = true;

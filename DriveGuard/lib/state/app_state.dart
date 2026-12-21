@@ -104,7 +104,6 @@ class DriveSafeState extends ChangeNotifier {
   bool _isDriving = false;
   bool _isDrivingPaused = false;
   int _currentSpeedKmh = 0;
-  final int _speedLimitKmh = 80;
   double _activeDistanceKm = 0.0;
   int _activeDurationMinutes = 0;
   int _activeSafetyScore = 100;
